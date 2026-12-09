@@ -308,7 +308,7 @@ public class NeonDashGame extends ApplicationAdapter {
         try {
             FreeTypeFontParameter params = new FreeTypeFontParameter();
             params.size = size;
-            params.characters = FreeTypeFontParameter.DEFAULT_CHARS + "•ÇçÃãÕõÉéÊêÍíÓóÔôÂâÀàÜü";
+            params.characters = FreeTypeFontGenerator.DEFAULT_CHARS + "•ÇçÃãÕõÉéÊêÍíÓóÔôÂâÀàÜü";
             params.minFilter = TextureFilter.Linear;
             params.magFilter = TextureFilter.Linear;
             return generator.generateFont(params);

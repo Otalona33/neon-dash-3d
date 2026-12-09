@@ -152,7 +152,16 @@ def extract_models(pack_path: Path, model_dir: Path, model_names: set[str], pref
     with zipfile.ZipFile(pack_path) as archive:
         for model_name in model_names:
             gltf_name = prefix + model_name + ".gltf"
-            gltf = json_module.loads(archive.read(gltf_name))
+            try:
+                gltf = json_module.loads(archive.read(gltf_name))
+            except KeyError:
+                # Some pack listings suffix the file, e.g. Building_Medium_2_001.
+                gltf_name = prefix + model_name + "_001.gltf"
+                try:
+                    gltf = json_module.loads(archive.read(gltf_name))
+                except KeyError:
+                    print(f"warning: model {model_name} not found in pack; skipping", flush=True)
+                    continue
             files = {gltf_name}
             for buffer in gltf.get("buffers", []):
                 files.add(prefix + buffer["uri"])
@@ -205,7 +214,7 @@ def main():
         raise RuntimeError("City pack missing")
     if scifi is None or essentials is None or spaceships is None:
         raise RuntimeError("Sci-fi asset packs missing")
-    extract_models(city, MODEL_DIR, {"Building_Large_2", "Building_Small_1"}, "Exports/glTF (Godot)/")
+    extract_models(city, MODEL_DIR, {"Building_Large_2", "Building_Small_1", "Building_Medium_2"}, "Exports/glTF (Godot)/")
     extract_models(essentials, SCIFI_MODEL_DIR, {"Prop_Crate_Large"}, "glTF/")
     extract_obj_pack(spaceships, SHIP_MODEL_DIR)
 

@@ -4,6 +4,7 @@ import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputAdapter;
+import com.badlogic.gdx.audio.Music;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.PerspectiveCamera;
@@ -12,7 +13,10 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.Texture.TextureFilter;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
+import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
+import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator.FreeTypeFontParameter;
 import com.badlogic.gdx.graphics.g3d.Attribute;
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -44,7 +48,16 @@ public class NeonDashGame extends ApplicationAdapter {
         new Color(0.12f, 0.95f, 0.8f, 1f), new Color(0.72f, 0.48f, 1f, 1f),
         new Color(1f, 0.35f, 0.58f, 1f), new Color(1f, 0.72f, 0.2f, 1f)
     };
+    private static final String[] SKIN_NAMES = {"TURQUESA", "VIOLETA", "MAGENTA", "DOURADO"};
+    private static final int[] SKIN_PRICES = {0, 60, 120, 200};
     private static final int COIN = 0, SHIELD = 1, MAGNET = 2, DOUBLE_SCORE = 3, SLOW = 4, STAR = 5;
+    /** Vehicle definitions (data table — new vehicles/DLCs plug in here):
+     *  name, fictional brand, price in coins, lane-change speed, top-speed factor. */
+    private static final String[] VEHICLE_NAMES = {"COMETA", "TUCANO", "BRISA 1.0", "FALCÃO GT"};
+    private static final String[] VEHICLE_BRANDS = {"ÓRBITA", "TUCANO", "BRISA MOTORS", "FALCÃO"};
+    private static final int[] VEHICLE_PRICES = {0, 0, 150, 300};
+    private static final float[] VEHICLE_LANE_SPEED = {12f, 16f, 12f, 12f};
+    private static final float[] VEHICLE_SPEED = {1.00f, 0.97f, 1.00f, 1.08f};
     private static final int OBS_LOW = 0, OBS_TALL = 1, OBS_MOVER = 2, OBS_WALL = 3;
     private static final String[] DISTRICTS = {
         "METRO NEON", "VALE CRISTAL", "PORTO CIBERNETICO", "CIDADE AURORA",
@@ -77,15 +90,24 @@ public class NeonDashGame extends ApplicationAdapter {
     private Environment environment;
     private SpriteBatch uiBatch;
     private BitmapFont font;
+    private BitmapFont titleFont;
+    /** 15 / basePx of the active fonts: converts the old draw-scale units
+     *  (tuned for the 15px default font) to the generated fonts (40px UI,
+     *  64px title). Stays 1 when the default font is in use. */
+    private float fontScaleFactor = 1f;
+    private float titleScaleFactor = 1f;
+    private Music menuMusic, raceMusic;
+    private boolean musicMuted;
     private Texture pixel, skylineTexture, logoTexture;
     private float splashTimer, uiTime;
     private Model roadModel, markModel, railModel, playerModel, cockpitModel, wingModel, noseModel, engineModel, lampModel;
     private Model lowObstacleModel, tallObstacleModel, coinModel, shieldModel, magnetModel, doubleModel;
     private Model slowModel, starModel, moverModel, wallModel;
     private Model buildingModel, buildingLightModel;
-    private Model buildingLargeModel, buildingSmallModel, crateModel;
+    private Model buildingLargeModel, buildingSmallModel, buildingMediumModel, crateModel;
     private final Vector3 buildingLargeMin = new Vector3(), buildingLargeSize = new Vector3();
     private final Vector3 buildingSmallMin = new Vector3(), buildingSmallSize = new Vector3();
+    private final Vector3 buildingMediumMin = new Vector3(), buildingMediumSize = new Vector3();
     private final Vector3 crateMin = new Vector3(), crateSize = new Vector3();
     private static final Vector3 UNIT_MIN = new Vector3(-0.5f, -0.5f, -0.5f);
     private static final Vector3 UNIT_SIZE = new Vector3(1f, 1f, 1f);
@@ -101,9 +123,16 @@ public class NeonDashGame extends ApplicationAdapter {
     private ModelInstance importedShip;
     private final Vector3 shipCenter = new Vector3();
     private float shipScale = 1f;
+    /** Vehicle parts (karts and cars, built from primitives). Only used when
+     *  the selected vehicle is not the ship; see VehicleDef table above. */
+    private Model vehicleBodyModel, vehicleCabinModel, vehicleWheelModel, vehicleSpoilerModel, vehicleLightModel;
+    private ModelInstance vBody, vCabin, vWheelFL, vWheelFR, vWheelRL, vWheelRR, vSpoiler, vLight;
+    private int selectedVehicle;
+    private boolean[] unlockedVehicles = {true, true, false, false};
+    private boolean garageVehiclesTab = true;
     private State state = State.SPLASH;
     private float playerX, playerY, jumpTimer, spawnTimer, elapsed, speed = 11.5f;
-    private float shieldTimer, magnetTimer, doubleTimer, slowTimer, starTimer, hitFlash, worldScroll;
+    private float shieldTimer, magnetTimer, doubleTimer, slowTimer, starTimer, worldScroll;
     private float currentSpeed = 11.5f, districtBannerTimer;
     private int shownZone = -1;
     private int lane = 1, score, best, runCoins, totalCoins, selectedSkin, zone;
@@ -115,6 +144,7 @@ public class NeonDashGame extends ApplicationAdapter {
         uiBatch = new SpriteBatch();
         font = new BitmapFont();
         font.getData().setScale(1.12f);
+        loadFonts();
         Pixmap pixmap = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
         pixmap.setColor(Color.WHITE);
         pixmap.fill();
@@ -139,6 +169,8 @@ public class NeonDashGame extends ApplicationAdapter {
         loadImportedShip();
         loadProgress();
         tintImportedShip();
+        tintVehicle();
+        loadMusic();
         installInput();
         updatePlayer(0f);
     }
@@ -188,6 +220,22 @@ public class NeonDashGame extends ApplicationAdapter {
         leftLamp = new ModelInstance(lampModel);
         rightLamp = new ModelInstance(lampModel);
 
+        // Vehicle parts (kart and cars): one shared set of models, posed per
+        // vehicle in updateVehicleParts(). The ship keeps its own models.
+        vehicleBodyModel = b.createBox(1.5f, 0.42f, 2.1f, mat(SKIN_COLORS[0]), attrs);
+        vehicleCabinModel = b.createBox(1.05f, 0.42f, 1.05f, mat(new Color(0.08f, 0.22f, 0.48f, 1f)), attrs);
+        vehicleWheelModel = b.createCylinder(0.34f, 0.22f, 0.34f, 14, mat(new Color(0.05f, 0.05f, 0.08f, 1f)), attrs);
+        vehicleSpoilerModel = b.createBox(1.4f, 0.07f, 0.3f, mat(new Color(0.24f, 0.91f, 1f, 1f)), attrs);
+        vehicleLightModel = b.createBox(0.24f, 0.09f, 0.1f, mat(new Color(1f, 0.85f, 0.3f, 1f)), attrs);
+        vBody = new ModelInstance(vehicleBodyModel);
+        vCabin = new ModelInstance(vehicleCabinModel);
+        vWheelFL = new ModelInstance(vehicleWheelModel);
+        vWheelFR = new ModelInstance(vehicleWheelModel);
+        vWheelRL = new ModelInstance(vehicleWheelModel);
+        vWheelRR = new ModelInstance(vehicleWheelModel);
+        vSpoiler = new ModelInstance(vehicleSpoilerModel);
+        vLight = new ModelInstance(vehicleLightModel);
+
         for (int i = 0; i < 36; i++) {
             for (float x : new float[]{-1.05f, 1.05f}) {
                 ModelInstance mark = new ModelInstance(markModel);
@@ -232,6 +280,128 @@ public class NeonDashGame extends ApplicationAdapter {
         }
     }
 
+    /** Display/UI fonts (Orbitron Bold for titles, Chakra Petch SemiBold for
+     *  the interface — both OFL). The generated fonts include • (U+2022) and
+     *  the pt-BR accents the default libGDX font lacks. Each font falls back
+     *  independently to the default font when its TTF cannot be generated. */
+    private void loadFonts() {
+        try {
+            titleFont = generateFont("fonts/orbitron-700.ttf", 64);
+            titleScaleFactor = 15f / 64f;
+        } catch (RuntimeException error) {
+            Gdx.app.error("NeonDash", "Title font could not be loaded; using the default font", error);
+            titleFont = null;
+        }
+        try {
+            BitmapFont uiFont = generateFont("fonts/chakra-petch-600.ttf", 40);
+            font.dispose();
+            font = uiFont;
+            font.getData().setScale(1.12f);
+            fontScaleFactor = 15f / 40f;
+        } catch (RuntimeException error) {
+            Gdx.app.error("NeonDash", "UI font could not be loaded; using the default font", error);
+        }
+    }
+
+    private BitmapFont generateFont(String path, int size) {
+        FreeTypeFontGenerator generator = new FreeTypeFontGenerator(Gdx.files.internal(path));
+        try {
+            FreeTypeFontParameter params = new FreeTypeFontParameter();
+            params.size = size;
+            params.characters = FreeTypeFontParameter.DEFAULT_CHARS + "•ÇçÃãÕõÉéÊêÍíÓóÔôÂâÀàÜü";
+            params.minFilter = TextureFilter.Linear;
+            params.magFilter = TextureFilter.Linear;
+            return generator.generateFont(params);
+        } finally {
+            generator.dispose();
+        }
+    }
+
+    /** Background music (Kevin MacLeod, CC-BY — see ASSET_CREDITS.md). Both
+     *  tracks are optional: if one fails to load, the game stays silent
+     *  instead of crashing, like the other optional assets. */
+    private void loadMusic() {
+        try {
+            menuMusic = Gdx.audio.newMusic(Gdx.files.internal("music/menu-mining-by-moonlight.mp3"));
+            menuMusic.setLooping(true);
+            menuMusic.setVolume(0.5f);
+        } catch (RuntimeException error) {
+            Gdx.app.error("NeonDash", "Menu music could not be loaded; playing silent", error);
+            menuMusic = null;
+        }
+        try {
+            raceMusic = Gdx.audio.newMusic(Gdx.files.internal("music/race-bit-shift.mp3"));
+            raceMusic.setLooping(true);
+            raceMusic.setVolume(0.5f);
+        } catch (RuntimeException error) {
+            Gdx.app.error("NeonDash", "Race music could not be loaded; playing silent", error);
+            raceMusic = null;
+        }
+        musicMuted = Gdx.app.getPreferences("neon-dash").getBoolean("muted", false);
+        updateMusic();
+    }
+
+    /** Menu music outside a run, race music while playing; nothing when muted. */
+    private void updateMusic() {
+        Music wanted = state == State.PLAYING ? raceMusic : menuMusic;
+        Music other = state == State.PLAYING ? menuMusic : raceMusic;
+        if (other != null && other.isPlaying()) other.stop();
+        if (musicMuted) {
+            if (wanted != null && wanted.isPlaying()) wanted.stop();
+            return;
+        }
+        if (wanted != null && !wanted.isPlaying()) wanted.play();
+    }
+
+    private void toggleMute() {
+        musicMuted = !musicMuted;
+        Gdx.app.getPreferences("neon-dash").putBoolean("muted", musicMuted).flush();
+        updateMusic();
+    }
+
+    /** Applies the selected garage color to the vehicle bodywork (kart/cars).
+     *  The ship keeps its own tint in tintImportedShip(). */
+    private void tintVehicle() {
+        Color skin = SKIN_COLORS[selectedSkin];
+        if (vehicleBodyModel != null) vehicleBodyModel.materials.first().set(ColorAttribute.createDiffuse(new Color(skin)));
+        if (vehicleSpoilerModel != null) vehicleSpoilerModel.materials.first().set(ColorAttribute.createDiffuse(new Color(skin)));
+    }
+
+    /** Positions the kart/car parts for the current lane and jump height.
+     *  Each vehicle has its own silhouette: low kart with exposed wheels,
+     *  tall compact car, long low sports car with underglow. */
+    private void updateVehicleParts(float y) {
+        float px = playerX;
+        if (selectedVehicle == 1) { // Kart Tucano
+            vBody.transform.setToScaling(1.0f, 0.55f, 0.8f).setTranslation(px, y - 0.14f, 1.1f);
+            vCabin.transform.setToScaling(0.75f, 0.9f, 0.65f).setTranslation(px, y + 0.05f, 1.3f);
+            vWheelFL.transform.setToRotation(Vector3.Z, 90f).setTranslation(px - 0.62f, y - 0.22f, 0.45f);
+            vWheelFR.transform.setToRotation(Vector3.Z, 90f).setTranslation(px + 0.62f, y - 0.22f, 0.45f);
+            vWheelRL.transform.setToRotation(Vector3.Z, 90f).setTranslation(px - 0.62f, y - 0.22f, 1.75f);
+            vWheelRR.transform.setToRotation(Vector3.Z, 90f).setTranslation(px + 0.62f, y - 0.22f, 1.75f);
+            vSpoiler.transform.setToScaling(1.15f, 1f, 1f).setTranslation(px, y + 0.08f, 1.95f);
+            vLight.transform.setToScaling(1.2f, 1f, 1f).setTranslation(px, y - 0.05f, 0.05f);
+        } else if (selectedVehicle == 2) { // Compacto Brisa 1.0
+            vBody.transform.setToScaling(1.0f, 0.85f, 1.0f).setTranslation(px, y - 0.08f, 1.1f);
+            vCabin.transform.setToScaling(0.85f, 0.9f, 0.85f).setTranslation(px, y + 0.28f, 1.2f);
+            vWheelFL.transform.setToRotation(Vector3.Z, 90f).setTranslation(px - 0.6f, y - 0.22f, 0.5f);
+            vWheelFR.transform.setToRotation(Vector3.Z, 90f).setTranslation(px + 0.6f, y - 0.22f, 0.5f);
+            vWheelRL.transform.setToRotation(Vector3.Z, 90f).setTranslation(px - 0.6f, y - 0.22f, 1.7f);
+            vWheelRR.transform.setToRotation(Vector3.Z, 90f).setTranslation(px + 0.6f, y - 0.22f, 1.7f);
+            vSpoiler.transform.setToScaling(0.01f, 0.01f, 0.01f).setTranslation(px, y - 1f, 1.1f);
+            vLight.transform.setToScaling(1.3f, 1f, 1f).setTranslation(px, y - 0.02f, 0.02f);
+        } else { // Esportivo Falcão GT
+            vBody.transform.setToScaling(1.05f, 0.62f, 1.12f).setTranslation(px, y - 0.1f, 1.1f);
+            vCabin.transform.setToScaling(0.8f, 0.75f, 0.9f).setTranslation(px, y + 0.18f, 1.25f);
+            vWheelFL.transform.setToRotation(Vector3.Z, 90f).setTranslation(px - 0.62f, y - 0.22f, 0.42f);
+            vWheelFR.transform.setToRotation(Vector3.Z, 90f).setTranslation(px + 0.62f, y - 0.22f, 0.42f);
+            vWheelRL.transform.setToRotation(Vector3.Z, 90f).setTranslation(px - 0.62f, y - 0.22f, 1.78f);
+            vWheelRR.transform.setToRotation(Vector3.Z, 90f).setTranslation(px + 0.62f, y - 0.22f, 1.78f);
+            vSpoiler.transform.setToScaling(1.2f, 1f, 1.1f).setTranslation(px, y + 0.14f, 2.0f);
+            vLight.transform.setToScaling(1.25f, 0.4f, 1.7f).setTranslation(px, y - 0.3f, 1.1f);
+        }
+    }
+
     private void tintImportedShip() {
         if (importedShipModel == null) return;
         Color base = SKIN_COLORS[selectedSkin];
@@ -248,6 +418,13 @@ public class NeonDashGame extends ApplicationAdapter {
             buildingLargeMin, buildingLargeSize);
         buildingSmallModel = loadGltfModel("models/quaternius/city/Building_Small_1.gltf",
             buildingSmallMin, buildingSmallSize);
+        buildingMediumModel = loadGltfModel("models/quaternius/city/Building_Medium_2.gltf",
+            buildingMediumMin, buildingMediumSize);
+        if (buildingMediumModel == null) {
+            // Some pack listings name it Building_Medium_2_001 instead.
+            buildingMediumModel = loadGltfModel("models/quaternius/city/Building_Medium_2_001.gltf",
+                buildingMediumMin, buildingMediumSize);
+        }
         crateModel = loadGltfModel("models/quaternius/scifi/Prop_Crate_Large.gltf", crateMin, crateSize);
     }
 
@@ -303,15 +480,14 @@ public class NeonDashGame extends ApplicationAdapter {
     private void addBuilding(int side, float z) {
         int kind = 0;
         Model model = buildingModel;
-        if (buildingLargeModel != null && buildingSmallModel != null) {
-            kind = random.nextFloat() < 0.5f ? 1 : 2;
-            model = kind == 1 ? buildingLargeModel : buildingSmallModel;
-        } else if (buildingLargeModel != null) {
-            kind = 1;
-            model = buildingLargeModel;
-        } else if (buildingSmallModel != null) {
-            kind = 2;
-            model = buildingSmallModel;
+        int[] kinds = new int[3];
+        int available = 0;
+        if (buildingLargeModel != null) kinds[available++] = 1;
+        if (buildingSmallModel != null) kinds[available++] = 2;
+        if (buildingMediumModel != null) kinds[available++] = 3;
+        if (available > 0) {
+            kind = kinds[random.nextInt(available)];
+            model = kind == 1 ? buildingLargeModel : kind == 2 ? buildingSmallModel : buildingMediumModel;
         }
         ModelInstance body = new ModelInstance(model);
         // Per-instance material copies: tint and fog must not leak to other buildings.
@@ -356,6 +532,7 @@ public class NeonDashGame extends ApplicationAdapter {
         Vector3 min, size;
         if (b.modelKind == 1) { min = buildingLargeMin; size = buildingLargeSize; }
         else if (b.modelKind == 2) { min = buildingSmallMin; size = buildingSmallSize; }
+        else if (b.modelKind == 3) { min = buildingMediumMin; size = buildingMediumSize; }
         else { min = UNIT_MIN; size = UNIT_SIZE; }
         float sx = b.width / size.x, sy = b.height / size.y, sz = b.depth / size.z;
         float tx = b.x - (min.x + size.x * 0.5f) * sx;
@@ -379,6 +556,7 @@ public class NeonDashGame extends ApplicationAdapter {
     private void installInput() {
         Gdx.input.setInputProcessor(new InputAdapter() {
             @Override public boolean keyDown(int keycode) {
+                if (keycode == Input.Keys.M) { toggleMute(); return true; }
                 if (state == State.SPLASH) { state = State.MENU; return true; }
                 if (keycode == Input.Keys.ESCAPE || keycode == Input.Keys.BACK) {
                     if (state == State.PLAYING) state = State.PAUSED;
@@ -407,6 +585,7 @@ public class NeonDashGame extends ApplicationAdapter {
         float y = h - screenY;
         if (state == State.SPLASH) { state = State.MENU; return; }
         if (state == State.MENU) {
+            if (inside(x, y, w - 96f, h - 82f, 80f, 64f)) { toggleMute(); return; }
             if (inside(x, y, w * 0.2f, h * 0.31f, w * 0.6f, h * 0.105f)) startRun();
             else if (inside(x, y, w * 0.2f, h * 0.17f, w * 0.6f, h * 0.09f)) state = State.GARAGE;
             return;
@@ -414,12 +593,17 @@ public class NeonDashGame extends ApplicationAdapter {
         if (state == State.GARAGE) {
             if (inside(x, y, w * 0.18f, h * 0.075f, w * 0.64f, h * 0.075f)) {
                 state = State.MENU;
+            } else if (inside(x, y, w * 0.10f, h * 0.70f, w * 0.38f, h * 0.05f)) {
+                garageVehiclesTab = true;
+            } else if (inside(x, y, w * 0.52f, h * 0.70f, w * 0.38f, h * 0.05f)) {
+                garageVehiclesTab = false;
             } else {
                 for (int i = 0; i < 4; i++) {
                     float cy = h * 0.66f - i * h * 0.112f;
                     float cardHeight = Math.min(h * 0.065f, 70f * uiScale(w));
                     if (inside(x, y, w * 0.10f, cy - cardHeight * 0.5f, w * 0.80f, cardHeight)) {
-                        selectSkin(i);
+                        if (garageVehiclesTab) selectVehicle(i);
+                        else selectSkin(i);
                         break;
                     }
                 }
@@ -438,6 +622,7 @@ public class NeonDashGame extends ApplicationAdapter {
         }
         if (state == State.PLAYING) {
             if (inside(x, y, w - 96f, h - 82f, 80f, 64f)) { state = State.PAUSED; return; }
+            if (inside(x, y, w - 176f, h - 82f, 80f, 64f)) { toggleMute(); return; }
             int dx = x - touchStartX, dy = screenY - touchStartY;
             if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 34) moveLane(dx < 0 ? -1 : 1);
             else if (dy < -25 || (Math.abs(dx) < 30 && Math.abs(dy) < 30)) jump();
@@ -455,6 +640,9 @@ public class NeonDashGame extends ApplicationAdapter {
         selectedSkin = p.getInteger("skin", 0);
         for (int i = 0; i < unlockedSkins.length; i++) unlockedSkins[i] = p.getBoolean("skin_" + i, i == 0);
         if (selectedSkin < 0 || selectedSkin >= SKIN_COLORS.length || !unlockedSkins[selectedSkin]) selectedSkin = 0;
+        selectedVehicle = p.getInteger("vehicle", 0);
+        for (int i = 0; i < unlockedVehicles.length; i++) unlockedVehicles[i] = p.getBoolean("vehicle_" + i, i <= 1);
+        if (selectedVehicle < 0 || selectedVehicle >= VEHICLE_NAMES.length || !unlockedVehicles[selectedVehicle]) selectedVehicle = 0;
     }
 
     private void selectSkin(int index) {
@@ -471,13 +659,28 @@ public class NeonDashGame extends ApplicationAdapter {
         playerModel.materials.first().set(ColorAttribute.createDiffuse(new Color(SKIN_COLORS[selectedSkin])));
         noseModel.materials.first().set(ColorAttribute.createDiffuse(new Color(SKIN_COLORS[selectedSkin])));
         tintImportedShip();
+        tintVehicle();
+    }
+
+    /** Buys (with coins) or selects a garage vehicle, same flow as the colors. */
+    private void selectVehicle(int index) {
+        com.badlogic.gdx.Preferences p = Gdx.app.getPreferences("neon-dash");
+        if (!unlockedVehicles[index]) {
+            if (totalCoins < VEHICLE_PRICES[index]) return;
+            totalCoins -= VEHICLE_PRICES[index];
+            unlockedVehicles[index] = true;
+            p.putInteger("coins", totalCoins).putBoolean("vehicle_" + index, true).flush();
+        }
+        selectedVehicle = index;
+        p.putInteger("vehicle", selectedVehicle).flush();
+        tintVehicle();
     }
 
     private void startRun() {
         obstacles.clear(); pickups.clear();
         lane = 1; playerX = 0f; playerY = 0f; jumpTimer = 0f;
         spawnTimer = 0.7f; elapsed = 0f; score = 0; runCoins = 0; speed = 11.5f;
-        shieldTimer = magnetTimer = doubleTimer = slowTimer = starTimer = hitFlash = 0f;
+        shieldTimer = magnetTimer = doubleTimer = slowTimer = starTimer = 0f;
         currentSpeed = speed;
         zone = 0; shownZone = 0; districtBannerTimer = 2.6f; state = State.PLAYING;
         playerModel.materials.first().set(ColorAttribute.createDiffuse(new Color(SKIN_COLORS[selectedSkin])));
@@ -497,6 +700,7 @@ public class NeonDashGame extends ApplicationAdapter {
         if (state == State.PLAYING) updateGame(delta);
         else updateScenery(delta * 0.22f);
         updatePlayer(delta);
+        updateMusic();
         ScreenUtils.clear(SKY[zone], true);
         drawBackdrop();
         Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
@@ -519,15 +723,26 @@ public class NeonDashGame extends ApplicationAdapter {
         modelBatch.render(leftRail, environment); modelBatch.render(rightRail, environment);
         for (ModelInstance mark : laneMarks) modelBatch.render(mark, environment);
         for (Building building : buildings) { modelBatch.render(building.body, environment); modelBatch.render(building.light, environment); }
-        modelBatch.render(playerShadow, environment);
-        for (Obstacle obstacle : obstacles) modelBatch.render(obstacle.shadow, environment);
-        if (importedShip != null) modelBatch.render(importedShip, environment);
-        else {
-            modelBatch.render(player, environment); modelBatch.render(nose, environment); modelBatch.render(cockpit, environment);
-            modelBatch.render(leftWing, environment); modelBatch.render(rightWing, environment);
-            modelBatch.render(leftEngine, environment); modelBatch.render(rightEngine, environment);
-            modelBatch.render(leftLamp, environment); modelBatch.render(rightLamp, environment);
+        if (state != State.GAME_OVER) {
+            modelBatch.render(playerShadow, environment);
+            if (selectedVehicle == 0) {
+                if (importedShip != null) modelBatch.render(importedShip, environment);
+                else {
+                    modelBatch.render(player, environment); modelBatch.render(nose, environment); modelBatch.render(cockpit, environment);
+                    modelBatch.render(leftWing, environment); modelBatch.render(rightWing, environment);
+                    modelBatch.render(leftEngine, environment); modelBatch.render(rightEngine, environment);
+                    modelBatch.render(leftLamp, environment); modelBatch.render(rightLamp, environment);
+                }
+            } else {
+                modelBatch.render(vBody, environment);
+                modelBatch.render(vCabin, environment);
+                modelBatch.render(vWheelFL, environment); modelBatch.render(vWheelFR, environment);
+                modelBatch.render(vWheelRL, environment); modelBatch.render(vWheelRR, environment);
+                if (selectedVehicle != 2) modelBatch.render(vSpoiler, environment);
+                modelBatch.render(vLight, environment);
+            }
         }
+        for (Obstacle obstacle : obstacles) modelBatch.render(obstacle.shadow, environment);
         for (Obstacle obstacle : obstacles) modelBatch.render(obstacle.body, environment);
         for (Pickup pickup : pickups) modelBatch.render(pickup.model, environment);
         modelBatch.end();
@@ -540,14 +755,13 @@ public class NeonDashGame extends ApplicationAdapter {
         if (zone != shownZone) { shownZone = zone; districtBannerTimer = 2.6f; }
         districtBannerTimer = Math.max(0f, districtBannerTimer - delta);
         railModel.materials.first().set(ColorAttribute.createDiffuse(new Color(NEON[zone])));
-        speed = Math.min(23f, 11.5f + elapsed * 0.11f + zone * 0.55f);
+        speed = Math.min(23f, 11.5f + elapsed * 0.11f + zone * 0.55f) * VEHICLE_SPEED[selectedVehicle];
         score = (int)(elapsed * (doubleTimer > 0 ? 20f : 10f));
         shieldTimer = Math.max(0f, shieldTimer - delta);
         magnetTimer = Math.max(0f, magnetTimer - delta);
         doubleTimer = Math.max(0f, doubleTimer - delta);
         slowTimer = Math.max(0f, slowTimer - delta);
         starTimer = Math.max(0f, starTimer - delta);
-        hitFlash = Math.max(0f, hitFlash - delta);
         // Slow motion halves the world speed while active; the ship keeps
         // its own controls, so the player gets room to react.
         currentSpeed = speed * (slowTimer > 0f ? 0.55f : 1f);
@@ -756,8 +970,8 @@ public class NeonDashGame extends ApplicationAdapter {
             else if (o.type == OBS_MOVER) hit = Math.abs(playerX - o.x) < 1.05f;
             else hit = o.lane == lane;
             if (Math.abs(p.z - 1.1f) < 0.78f && hit && !(o.jumpable && playerY > 0.88f)) {
-                if (starTimer > 0f) { hitFlash = 0.3f; it.remove(); }
-                else if (shieldTimer > 0f) { shieldTimer = 0f; hitFlash = 0.45f; it.remove(); }
+                if (starTimer > 0f) { it.remove(); }
+                else if (shieldTimer > 0f) { shieldTimer = 0f; it.remove(); }
                 else { finishRun(); return; }
             }
         }
@@ -793,7 +1007,6 @@ public class NeonDashGame extends ApplicationAdapter {
         if (kind == DOUBLE_SCORE) doubleTimer = 10f;
         if (kind == SLOW) slowTimer = 6f;
         if (kind == STAR) starTimer = 6f;
-        hitFlash = 0.12f;
     }
 
     private void finishRun() {
@@ -801,31 +1014,40 @@ public class NeonDashGame extends ApplicationAdapter {
         totalCoins += runCoins;
         best = Math.max(best, score);
         com.badlogic.gdx.Preferences p = Gdx.app.getPreferences("neon-dash");
-        p.putInteger("best", best).putInteger("coins", totalCoins).putInteger("skin", selectedSkin).flush();
+        p.putInteger("best", best).putInteger("coins", totalCoins).putInteger("skin", selectedSkin)
+            .putInteger("vehicle", selectedVehicle).flush();
     }
 
     private void updatePlayer(float delta) {
-        playerX = MathUtils.lerp(playerX, LANES[lane], Math.min(1f, delta * 12f));
+        playerX = MathUtils.lerp(playerX, LANES[lane], Math.min(1f, delta * VEHICLE_LANE_SPEED[selectedVehicle]));
         if (jumpTimer > 0f) {
             jumpTimer = Math.max(0f, jumpTimer - delta);
             playerY = (float)Math.sin((0.68f - jumpTimer) / 0.68f * Math.PI) * 1.62f;
         } else playerY = 0f;
         float bob = state == State.PLAYING ? (float)Math.sin(elapsed * 9f) * 0.035f : 0f;
         float y = 0.42f + playerY + bob;
-        if (importedShip != null) {
-            importedShip.transform.setToScaling(shipScale, shipScale, shipScale)
-                .translate(-shipCenter.x, -shipCenter.y, -shipCenter.z)
-                .translate(playerX, y + 0.08f, 1.1f);
+        if (selectedVehicle == 0) {
+            if (importedShip != null) {
+                // Translate first, then scale and recenter: Matrix4.translate()
+                // post-multiplies, so scaling before translating shrinks the
+                // translation itself and the ship renders near the middle
+                // lane while its shadow uses the true playerX.
+                importedShip.transform.setToTranslation(playerX, y + 0.08f, 1.1f)
+                    .scale(shipScale, shipScale, shipScale)
+                    .translate(-shipCenter.x, -shipCenter.y, -shipCenter.z);
+            }
+            player.transform.setToTranslation(playerX, y, 1.1f);
+            nose.transform.setToRotation(Vector3.X, -90f).setTranslation(playerX, y + 0.03f, 0.38f);
+            cockpit.transform.setToTranslation(playerX, y + 0.25f, 1.08f);
+            leftWing.transform.setToTranslation(playerX - 0.72f, y - 0.035f, 1.20f);
+            rightWing.transform.setToTranslation(playerX + 0.72f, y - 0.035f, 1.20f);
+            leftEngine.transform.setToRotation(Vector3.X, 90f).setTranslation(playerX - 0.48f, y - 0.02f, 1.32f);
+            rightEngine.transform.setToRotation(Vector3.X, 90f).setTranslation(playerX + 0.48f, y - 0.02f, 1.32f);
+            leftLamp.transform.setToTranslation(playerX - 0.28f, y + 0.14f, 0.17f);
+            rightLamp.transform.setToTranslation(playerX + 0.28f, y + 0.14f, 0.17f);
+        } else {
+            updateVehicleParts(y);
         }
-        player.transform.setToTranslation(playerX, y, 1.1f);
-        nose.transform.setToRotation(Vector3.X, -90f).setTranslation(playerX, y + 0.03f, 0.38f);
-        cockpit.transform.setToTranslation(playerX, y + 0.25f, 1.08f);
-        leftWing.transform.setToTranslation(playerX - 0.72f, y - 0.035f, 1.20f);
-        rightWing.transform.setToTranslation(playerX + 0.72f, y - 0.035f, 1.20f);
-        leftEngine.transform.setToRotation(Vector3.X, 90f).setTranslation(playerX - 0.48f, y - 0.02f, 1.32f);
-        rightEngine.transform.setToRotation(Vector3.X, 90f).setTranslation(playerX + 0.48f, y - 0.02f, 1.32f);
-        leftLamp.transform.setToTranslation(playerX - 0.28f, y + 0.14f, 0.17f);
-        rightLamp.transform.setToTranslation(playerX + 0.28f, y + 0.14f, 0.17f);
         // Fake shadow: shrinks and fades as the ship jumps.
         float shadowScale = MathUtils.clamp(1f - playerY * 0.22f, 0.6f, 1f);
         playerShadow.transform.setToScaling(shadowScale, 1f, shadowScale).setTranslation(playerX, -0.04f, 1.1f);
@@ -865,8 +1087,8 @@ public class NeonDashGame extends ApplicationAdapter {
                 uiBatch.draw(logoTexture, (w - s) * 0.5f, (h - s) * 0.5f, s, s);
                 uiBatch.setColor(Color.WHITE);
             } else {
-                drawTextCentered("NEON", w * 0.5f, h * 0.60f, new Color(0.22f, 1f, 0.86f, alpha), 2.2f, w);
-                drawTextCentered("DASH 3D", w * 0.5f, h * 0.54f, new Color(1f, 1f, 1f, alpha), 1.6f, w);
+                drawTitleCentered("NEON", w * 0.5f, h * 0.60f, new Color(0.22f, 1f, 0.86f, alpha), 2.2f, w);
+                drawTitleCentered("DASH 3D", w * 0.5f, h * 0.54f, new Color(1f, 1f, 1f, alpha), 1.6f, w);
             }
             if (splashTimer > 0.9f) {
                 drawTextCentered("TOQUE PARA CONTINUAR", w * 0.5f, h * 0.22f,
@@ -878,6 +1100,8 @@ public class NeonDashGame extends ApplicationAdapter {
             drawText("MOEDAS  " + runCoins, 32, h - 65, new Color(1f, 0.8f, 0.25f, 1f), 0.9f);
             drawRect(w - 82, h - 72, 64, 54, new Color(0.04f, 0.08f, 0.16f, 0.85f));
             drawText("II", w - 63, h - 36, Color.WHITE, 1.1f);
+            drawRect(w - 162, h - 72, 64, 54, new Color(0.04f, 0.08f, 0.16f, 0.85f));
+            drawTextCentered(musicMuted ? "MUDO" : "SOM", w - 130, h - 36, Color.WHITE, 0.62f, w);
             drawText(DISTRICTS[zone], 20, 38, new Color(0.62f, 0.83f, 1f, 1f), 0.82f);
             if (shieldTimer > 0) drawText("ESCUDO " + (int)shieldTimer + "s", 20, 64, new Color(0.3f, 0.85f, 1f, 1f), 0.82f);
             if (magnetTimer > 0) drawText("IMA " + (int)magnetTimer + "s", 20, 88, new Color(1f, 0.45f, 0.8f, 1f), 0.82f);
@@ -887,19 +1111,23 @@ public class NeonDashGame extends ApplicationAdapter {
             if (districtBannerTimer > 0f) {
                 float a = MathUtils.clamp(districtBannerTimer, 0f, 1f);
                 drawTextCentered("DISTRITO", w * 0.5f, h * 0.66f, new Color(0.7f, 0.85f, 1f, a), 0.9f, w);
-                drawTextCentered(DISTRICTS[zone], w * 0.5f, h * 0.60f,
+                drawTitleCentered(DISTRICTS[zone], w * 0.5f, h * 0.60f,
                     new Color(NEON[zone].r, NEON[zone].g, NEON[zone].b, a), 1.6f, w);
             }
         } else if (state == State.MENU) {
             // Home screen: big logo on top, slogan, record highlight, and a
             // pulsing "tap to play" button. The garage button stays below.
+            // The logo keeps a safe margin from the top edge (notch/cutout).
             if (logoTexture != null) {
-                float s = Math.min(w * 0.82f, h * 0.34f);
-                uiBatch.draw(logoTexture, (w - s) * 0.5f, h * 0.98f - s, s, s);
+                float top = h * 0.94f;
+                float s = Math.min(w * 0.84f, h * 0.30f);
+                uiBatch.draw(logoTexture, (w - s) * 0.5f, top - s, s, s);
             } else {
-                drawText("NEON", w * 0.29f, h * 0.81f, new Color(0.22f, 1f, 0.86f, 1f), 2.2f);
-                drawText("DASH 3D", w * 0.29f, h * 0.74f, Color.WHITE, 1.6f);
+                drawTitle("NEON", w * 0.29f, h * 0.81f, new Color(0.22f, 1f, 0.86f, 1f), 2.2f);
+                drawTitle("DASH 3D", w * 0.29f, h * 0.74f, Color.WHITE, 1.6f);
             }
+            drawRect(w - 96, h - 82, 80, 64, new Color(0.04f, 0.08f, 0.16f, 0.85f));
+            drawTextCentered(musicMuted ? "MUDO" : "SOM", w - 56, h - 46, Color.WHITE, 0.62f, w);
             drawTextCentered("DESVIE  •  COLETE  •  SOBREVIVA", w * 0.5f, h * 0.585f, NEON[zone], 0.92f, w);
             drawTextCentered("6 DISTRITOS  •  5 PODERES  •  GARAGEM", w * 0.5f, h * 0.545f, new Color(0.72f, 0.84f, 1f, 1f), 0.78f, w);
             drawRect(w * 0.25f, h * 0.47f, w * 0.5f, h * 0.045f, new Color(0.02f, 0.04f, 0.1f, 0.72f));
@@ -912,41 +1140,55 @@ public class NeonDashGame extends ApplicationAdapter {
         } else if (state == State.GARAGE) {
             drawRect(w * 0.07f, h * 0.78f, w * 0.86f, h * 0.14f, new Color(0.015f, 0.025f, 0.08f, 0.90f));
             drawRect(w * 0.07f, h * 0.78f, 5f * uiScale(w), h * 0.14f, NEON[zone]);
-            drawTextCentered("GARAGEM", w * 0.5f, h * 0.865f, Color.WHITE, 1.65f, w);
-            drawTextCentered("ESCOLHA SEU HOVER  •  " + totalCoins + " MOEDAS", w * 0.5f, h * 0.805f,
+            drawTitleCentered("GARAGEM", w * 0.5f, h * 0.865f, Color.WHITE, 1.65f, w);
+            drawTextCentered(garageVehiclesTab ? "ESCOLHA SEU VEÍCULO  •  " + totalCoins + " MOEDAS"
+                    : "ESCOLHA SEU HOVER  •  " + totalCoins + " MOEDAS", w * 0.5f, h * 0.805f,
                 new Color(1f, 0.8f, 0.25f, 1f), 0.82f, w);
-            String[] names = {"TURQUESA", "VIOLETA", "MAGENTA", "DOURADO"};
-            int[] prices = {0, 60, 120, 200};
+            // VEÍCULOS | CORES tabs between the header and the cards.
+            drawRect(w * 0.10f, h * 0.70f, w * 0.38f, h * 0.05f,
+                garageVehiclesTab ? new Color(0.12f, 0.8f, 0.95f, 1f) : new Color(0.10f, 0.16f, 0.28f, 1f));
+            drawRect(w * 0.52f, h * 0.70f, w * 0.38f, h * 0.05f,
+                garageVehiclesTab ? new Color(0.10f, 0.16f, 0.28f, 1f) : new Color(0.12f, 0.8f, 0.95f, 1f));
+            drawTextCentered("VEÍCULOS", w * 0.29f, h * 0.725f, Color.WHITE, 0.9f, w);
+            drawTextCentered("CORES", w * 0.71f, h * 0.725f, Color.WHITE, 0.9f, w);
             for (int i = 0; i < 4; i++) {
                 float cy = h * 0.66f - i * h * 0.112f;
                 float cardX = w * 0.10f, cardW = w * 0.80f;
                 float cardH = Math.min(h * 0.065f, 70f * uiScale(w));
                 float cardY = cy - cardH * 0.5f;
                 drawRect(cardX, cardY, cardW, cardH, new Color(0.025f, 0.045f, 0.12f, 0.94f));
-                if (selectedSkin == i) {
+                boolean selected = garageVehiclesTab ? selectedVehicle == i : selectedSkin == i;
+                if (selected) {
                     float border = 4f * uiScale(w);
                     drawRect(cardX, cardY, border, cardH, NEON[zone]);
                     drawRect(cardX + border, cardY, cardW - border, 2f * uiScale(w),
                         new Color(NEON[zone].r, NEON[zone].g, NEON[zone].b, 0.46f));
                 }
-                float swatch = Math.min(cardH * 0.44f, 25f * uiScale(w));
-                drawRect(cardX + cardW * 0.065f, cy - swatch * 0.5f, swatch, swatch, SKIN_COLORS[i]);
-                drawText(names[i], cardX + cardW * 0.17f, cy + 5f * uiScale(w), Color.WHITE, 0.87f);
-                String status = selectedSkin == i ? "EQUIPADO" : unlockedSkins[i] ? "USAR" : prices[i] + " MOEDAS";
+                String status;
+                if (garageVehiclesTab) {
+                    drawText(VEHICLE_NAMES[i] + "  •  " + VEHICLE_BRANDS[i], cardX + cardW * 0.065f,
+                        cy + 5f * uiScale(w), Color.WHITE, 0.87f);
+                    status = selectedVehicle == i ? "EQUIPADO" : unlockedVehicles[i] ? "USAR" : VEHICLE_PRICES[i] + " MOEDAS";
+                } else {
+                    float swatch = Math.min(cardH * 0.44f, 25f * uiScale(w));
+                    drawRect(cardX + cardW * 0.065f, cy - swatch * 0.5f, swatch, swatch, SKIN_COLORS[i]);
+                    drawText(SKIN_NAMES[i], cardX + cardW * 0.17f, cy + 5f * uiScale(w), Color.WHITE, 0.87f);
+                    status = selectedSkin == i ? "EQUIPADO" : unlockedSkins[i] ? "USAR" : SKIN_PRICES[i] + " MOEDAS";
+                }
                 drawTextRight(status, cardX + cardW * 0.94f, cy + 5f * uiScale(w),
-                    selectedSkin == i ? NEON[zone] : new Color(0.77f, 0.84f, 1f, 1f), 0.72f, w);
+                    selected ? NEON[zone] : new Color(0.77f, 0.84f, 1f, 1f), 0.72f, w);
             }
             drawButton("VOLTAR", w * 0.18f, h * 0.075f, w * 0.64f, h * 0.075f, NEON[zone], w);
             drawTextCentered("PODERES: ESCUDO  •  IMA  •  2X  •  CAM. LENTA  •  ESTRELA",
                 w * 0.5f, h * 0.20f, new Color(0.72f, 0.84f, 1f, 1f), 0.7f, w);
         } else {
-            drawRect(w * 0.10f, h * 0.43f, w * 0.80f, h * 0.37f, new Color(0.015f, 0.025f, 0.08f, 0.9f));
+            drawRect(w * 0.10f, h * 0.43f, w * 0.80f, h * 0.37f, new Color(0.015f, 0.025f, 0.08f, 1f));
             if (state == State.PAUSED) {
-                drawText("PAUSADO", w * 0.3f, h * 0.72f, Color.WHITE, 1.8f);
+                drawTitle("PAUSADO", w * 0.3f, h * 0.72f, Color.WHITE, 1.8f);
                 drawButton("CONTINUAR", w * 0.16f, h * 0.34f, w * 0.68f, h * 0.12f, NEON[zone]);
                 drawButton("RECOMEÇAR", w * 0.16f, h * 0.19f, w * 0.68f, h * 0.11f, new Color(0.48f, 0.28f, 0.85f, 1f));
             } else {
-                drawText("FIM DE JOGO", w * 0.22f, h * 0.73f, new Color(1f, 0.38f, 0.65f, 1f), 1.65f);
+                drawTitle("FIM DE JOGO", w * 0.22f, h * 0.73f, new Color(1f, 0.38f, 0.65f, 1f), 1.65f);
                 drawText("PONTOS " + score + "     RECORDE " + best, w * 0.16f, h * 0.65f, Color.WHITE, 0.92f);
                 drawText("+" + runCoins + " MOEDAS", w * 0.34f, h * 0.57f, new Color(1f, 0.8f, 0.25f, 1f), 1.05f);
                 drawButton("JOGAR DE NOVO", w * 0.16f, h * 0.22f, w * 0.68f, h * 0.12f, NEON[zone]);
@@ -966,34 +1208,57 @@ public class NeonDashGame extends ApplicationAdapter {
     }
 
     private void drawButton(String label, float x, float y, float width, float height, Color color, float screenWidth) {
-        drawRect(x, y, width, height, new Color(color.r, color.g, color.b, 0.92f));
+        drawRect(x, y, width, height, new Color(color.r, color.g, color.b, 1.0f));
         drawTextCentered(label, x + width * 0.5f, y + height * 0.58f, Color.WHITE, 0.94f, screenWidth);
     }
 
     private void drawText(String text, float x, float y, Color color, float scale) {
-        font.getData().setScale(scale * uiScale(Gdx.graphics.getWidth()));
+        font.getData().setScale(scale * uiScale(Gdx.graphics.getWidth()) * fontScaleFactor);
         font.setColor(color);
         font.draw(uiBatch, text, x, y);
-        font.getData().setScale(1.12f);
+        font.getData().setScale(fontScaleFactor);
         font.setColor(Color.WHITE);
     }
 
     private void drawTextCentered(String text, float centerX, float y, Color color, float scale, float screenWidth) {
-        font.getData().setScale(scale * uiScale(screenWidth));
+        font.getData().setScale(scale * uiScale(screenWidth) * fontScaleFactor);
         font.setColor(color);
-        com.badlogic.gdx.graphics.g2d.GlyphLayout layout = new com.badlogic.gdx.graphics.g2d.GlyphLayout(font, text);
+        GlyphLayout layout = new GlyphLayout(font, text);
         font.draw(uiBatch, layout, centerX - layout.width * 0.5f, y);
-        font.getData().setScale(1.12f);
+        font.getData().setScale(fontScaleFactor);
         font.setColor(Color.WHITE);
     }
 
     private void drawTextRight(String text, float rightX, float y, Color color, float scale, float screenWidth) {
-        font.getData().setScale(scale * uiScale(screenWidth));
+        font.getData().setScale(scale * uiScale(screenWidth) * fontScaleFactor);
         font.setColor(color);
-        com.badlogic.gdx.graphics.g2d.GlyphLayout layout = new com.badlogic.gdx.graphics.g2d.GlyphLayout(font, text);
+        GlyphLayout layout = new GlyphLayout(font, text);
         font.draw(uiBatch, layout, rightX - layout.width, y);
-        font.getData().setScale(1.12f);
+        font.getData().setScale(fontScaleFactor);
         font.setColor(Color.WHITE);
+    }
+
+    /** Big display text in the Orbitron title font (falls back to the UI
+     *  font when the title font could not be generated). */
+    private void drawTitle(String text, float x, float y, Color color, float scale) {
+        if (titleFont != null) {
+            titleFont.getData().setScale(scale * uiScale(Gdx.graphics.getWidth()) * titleScaleFactor);
+            titleFont.setColor(color);
+            titleFont.draw(uiBatch, text, x, y);
+            titleFont.getData().setScale(titleScaleFactor);
+            titleFont.setColor(Color.WHITE);
+        } else drawText(text, x, y, color, scale);
+    }
+
+    private void drawTitleCentered(String text, float centerX, float y, Color color, float scale, float screenWidth) {
+        if (titleFont != null) {
+            titleFont.getData().setScale(scale * uiScale(screenWidth) * titleScaleFactor);
+            titleFont.setColor(color);
+            GlyphLayout layout = new GlyphLayout(titleFont, text);
+            titleFont.draw(uiBatch, layout, centerX - layout.width * 0.5f, y);
+            titleFont.getData().setScale(titleScaleFactor);
+            titleFont.setColor(Color.WHITE);
+        } else drawTextCentered(text, centerX, y, color, scale, screenWidth);
     }
 
     private float uiScale(float screenWidth) { return MathUtils.clamp(screenWidth / 400f, 0.72f, 2.0f); }
@@ -1008,6 +1273,9 @@ public class NeonDashGame extends ApplicationAdapter {
         if (modelBatch != null) modelBatch.dispose();
         if (uiBatch != null) uiBatch.dispose();
         if (font != null) font.dispose();
+        if (titleFont != null) titleFont.dispose();
+        if (menuMusic != null) menuMusic.dispose();
+        if (raceMusic != null) raceMusic.dispose();
         if (pixel != null) pixel.dispose();
         if (skylineTexture != null) skylineTexture.dispose();
         if (logoTexture != null) logoTexture.dispose();
@@ -1034,6 +1302,12 @@ public class NeonDashGame extends ApplicationAdapter {
         if (buildingLightModel != null) buildingLightModel.dispose();
         if (buildingLargeModel != null) buildingLargeModel.dispose();
         if (buildingSmallModel != null) buildingSmallModel.dispose();
+        if (buildingMediumModel != null) buildingMediumModel.dispose();
+        if (vehicleBodyModel != null) vehicleBodyModel.dispose();
+        if (vehicleCabinModel != null) vehicleCabinModel.dispose();
+        if (vehicleWheelModel != null) vehicleWheelModel.dispose();
+        if (vehicleSpoilerModel != null) vehicleSpoilerModel.dispose();
+        if (vehicleLightModel != null) vehicleLightModel.dispose();
         if (crateModel != null) crateModel.dispose();
         if (shadowModel != null) shadowModel.dispose();
         if (importedShipModel != null) importedShipModel.dispose();

@@ -7,5 +7,6 @@ java {
 
 dependencies {
     api "com.badlogicgames.gdx:gdx:${rootProject.ext.gdxVersion}"
+    api "com.badlogicgames.gdx:gdx-freetype:${rootProject.ext.gdxVersion}"
     api "com.github.mgsx-dev.gdx-gltf:gltf:2.3.0"
 }

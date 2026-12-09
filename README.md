@@ -2,16 +2,20 @@
 
 [Baixar o projeto Android completo (ZIP)](https://github.com/Otalona33/neon-dash-3d/archive/refs/heads/main.zip) · [Repositório público no GitHub](https://github.com/Otalona33/neon-dash-3d)
 
-Um jogo 3D de corrida infinita para Android, feito em Java com libGDX. Corra por quatro distritos futuristas, troque de faixa, pule barreiras, colete moedas e use escudo, ímã e multiplicador de pontos. Desbloqueie visuais na garagem e bata seu recorde local.
+Um jogo 3D de corrida infinita para Android, feito em Java com libGDX. Corra por seis distritos futuristas, troque de faixa, pule barreiras, desvie de sentinelas e muralhas, colete moedas e use escudo, ímã, multiplicador de pontos, câmera lenta e estrela. Desbloqueie visuais na garagem e bata seu recorde local.
 
 ## Como jogar
 
 - Deslize para a esquerda ou para a direita para trocar de faixa.
 - Deslize para cima ou toque para pular.
 - Toque no botão `II` no alto à direita para pausar.
-- Recolha moedas e poderes: escudo, ímã de moedas e pontuação em dobro.
+- Recolha moedas e poderes: escudo, ímã de moedas, pontuação em dobro, câmera lenta e estrela (invencível e destrói obstáculos).
+- Obstáculos: caixas baixas (dá para pular), barreiras altas, sentinelas que deslizam entre as faixas, muralhas que bloqueiam duas faixas e sequências em zigue-zague.
+- A cada 24 segundos a corrida entra em um novo distrito — Metro Neon, Vale Cristal, Porto Cibernético, Cidade Aurora, Zona Industrial e Jardim Vertical — cada um com céu, cor neon, prédios e ritmo próprios.
 - Abra a garagem pelo menu para equipar ou comprar visuais.
 - No teclado: setas ou A/D para mudar de faixa; seta para cima, W ou Espaço para pular.
+
+Ao abrir, o jogo mostra uma splash com a logo "NEON DASH 3D" sobre a cidade viva; o menu traz a logo grande, o slogan "DESVIE • COLETE • SOBREVIVA" e o recorde em destaque.
 
 ## Abrir e compilar
 

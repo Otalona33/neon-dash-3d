@@ -44,20 +44,28 @@ public class NeonDashGame extends ApplicationAdapter {
         new Color(0.12f, 0.95f, 0.8f, 1f), new Color(0.72f, 0.48f, 1f, 1f),
         new Color(1f, 0.35f, 0.58f, 1f), new Color(1f, 0.72f, 0.2f, 1f)
     };
-    private static final int COIN = 0, SHIELD = 1, MAGNET = 2, DOUBLE_SCORE = 3;
+    private static final int COIN = 0, SHIELD = 1, MAGNET = 2, DOUBLE_SCORE = 3, SLOW = 4, STAR = 5;
+    private static final int OBS_LOW = 0, OBS_TALL = 1, OBS_MOVER = 2, OBS_WALL = 3;
     private static final String[] DISTRICTS = {
-        "METRO NEON", "VALE CRISTAL", "PORTO CIBERNETICO", "CIDADE AURORA"
+        "METRO NEON", "VALE CRISTAL", "PORTO CIBERNETICO", "CIDADE AURORA",
+        "ZONA INDUSTRIAL", "JARDIM VERTICAL"
     };
     private static final Color[] SKY = {
         new Color(0.018f, 0.035f, 0.085f, 1f), new Color(0.06f, 0.025f, 0.12f, 1f),
-        new Color(0.015f, 0.075f, 0.095f, 1f), new Color(0.10f, 0.035f, 0.10f, 1f)
+        new Color(0.015f, 0.075f, 0.095f, 1f), new Color(0.10f, 0.035f, 0.10f, 1f),
+        new Color(0.10f, 0.06f, 0.02f, 1f), new Color(0.01f, 0.08f, 0.04f, 1f)
     };
     private static final Color[] NEON = {
         new Color(0.08f, 0.88f, 0.82f, 1f), new Color(0.68f, 0.35f, 1f, 1f),
-        new Color(0.15f, 0.92f, 0.72f, 1f), new Color(1f, 0.38f, 0.70f, 1f)
+        new Color(0.15f, 0.92f, 0.72f, 1f), new Color(1f, 0.38f, 0.70f, 1f),
+        new Color(1f, 0.55f, 0.15f, 1f), new Color(0.45f, 1f, 0.35f, 1f)
     };
+    /** Per-district building profile: min/max height and max extra width. */
+    private static final float[] ZONE_H_MIN = {6f, 8f, 5f, 7f, 4f, 9f};
+    private static final float[] ZONE_H_MAX = {23f, 20f, 18f, 22f, 13f, 26f};
+    private static final float[] ZONE_W_MAX = {2.4f, 2.0f, 2.8f, 2.2f, 3.2f, 1.8f};
 
-    private enum State { MENU, PLAYING, PAUSED, GAME_OVER, GARAGE }
+    private enum State { SPLASH, MENU, PLAYING, PAUSED, GAME_OVER, GARAGE }
     private final Random random = new Random();
     private final Array<Obstacle> obstacles = new Array<>();
     private final Array<Pickup> pickups = new Array<>();
@@ -69,9 +77,11 @@ public class NeonDashGame extends ApplicationAdapter {
     private Environment environment;
     private SpriteBatch uiBatch;
     private BitmapFont font;
-    private Texture pixel, skylineTexture;
+    private Texture pixel, skylineTexture, logoTexture;
+    private float splashTimer, uiTime;
     private Model roadModel, markModel, railModel, playerModel, cockpitModel, wingModel, noseModel, engineModel, lampModel;
     private Model lowObstacleModel, tallObstacleModel, coinModel, shieldModel, magnetModel, doubleModel;
+    private Model slowModel, starModel, moverModel, wallModel;
     private Model buildingModel, buildingLightModel;
     private Model buildingLargeModel, buildingSmallModel, crateModel;
     private final Vector3 buildingLargeMin = new Vector3(), buildingLargeSize = new Vector3();
@@ -91,9 +101,11 @@ public class NeonDashGame extends ApplicationAdapter {
     private ModelInstance importedShip;
     private final Vector3 shipCenter = new Vector3();
     private float shipScale = 1f;
-    private State state = State.MENU;
+    private State state = State.SPLASH;
     private float playerX, playerY, jumpTimer, spawnTimer, elapsed, speed = 11.5f;
-    private float shieldTimer, magnetTimer, doubleTimer, hitFlash, worldScroll;
+    private float shieldTimer, magnetTimer, doubleTimer, slowTimer, starTimer, hitFlash, worldScroll;
+    private float currentSpeed = 11.5f, districtBannerTimer;
+    private int shownZone = -1;
     private int lane = 1, score, best, runCoins, totalCoins, selectedSkin, zone;
     private boolean[] unlockedSkins = {true, false, false, false};
     private int touchStartX, touchStartY;
@@ -110,6 +122,7 @@ public class NeonDashGame extends ApplicationAdapter {
         pixmap.dispose();
         skylineTexture = new Texture(Gdx.files.internal("background/neon-city.jpg"));
         skylineTexture.setFilter(TextureFilter.Linear, TextureFilter.Linear);
+        loadLogo();
 
         camera = new PerspectiveCamera(66f, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         camera.position.set(0f, 7.0f, 11.5f);
@@ -148,6 +161,10 @@ public class NeonDashGame extends ApplicationAdapter {
         shieldModel = b.createSphere(0.78f, 0.78f, 0.78f, 16, 12, mat(new Color(0.15f, 0.72f, 1f, 1f)), attrs);
         magnetModel = b.createSphere(0.78f, 0.78f, 0.78f, 16, 12, mat(new Color(1f, 0.25f, 0.68f, 1f)), attrs);
         doubleModel = b.createSphere(0.78f, 0.78f, 0.78f, 16, 12, mat(new Color(0.55f, 1f, 0.38f, 1f)), attrs);
+        slowModel = b.createSphere(0.78f, 0.78f, 0.78f, 16, 12, mat(new Color(0.55f, 0.9f, 1f, 1f)), attrs);
+        starModel = b.createSphere(0.78f, 0.78f, 0.78f, 16, 12, mat(new Color(1f, 0.62f, 0.1f, 1f)), attrs);
+        moverModel = b.createBox(1.2f, 2.8f, 0.9f, mat(new Color(1f, 0.55f, 0.15f, 1f)), attrs);
+        wallModel = b.createBox(4.4f, 2.8f, 0.9f, mat(new Color(0.85f, 0.2f, 0.75f, 1f)), attrs);
         buildingModel = b.createBox(1f, 1f, 1f, mat(new Color(0.10f, 0.14f, 0.3f, 1f)), attrs);
         buildingLightModel = b.createBox(0.1f, 1f, 0.06f, mat(new Color(0.12f, 0.8f, 1f, 1f)), attrs);
         shadowModel = b.createCylinder(1.8f, 0.02f, 1.8f, 16, new Material(
@@ -200,6 +217,18 @@ public class NeonDashGame extends ApplicationAdapter {
             Gdx.app.error("NeonDash", "Optional ship model could not be loaded; using the built-in ship", error);
             if (importedShipModel != null) { importedShipModel.dispose(); importedShipModel = null; }
             importedShip = null;
+        }
+    }
+
+    /** The game logo is optional: if the image cannot be loaded, the menu
+     *  falls back to the drawn title instead of crashing. */
+    private void loadLogo() {
+        try {
+            logoTexture = new Texture(Gdx.files.internal("logo/neon-dash-logo.png"));
+            logoTexture.setFilter(TextureFilter.Linear, TextureFilter.Linear);
+        } catch (RuntimeException error) {
+            Gdx.app.error("NeonDash", "Logo could not be loaded; using the drawn title", error);
+            if (logoTexture != null) { logoTexture.dispose(); logoTexture = null; }
         }
     }
 
@@ -261,11 +290,17 @@ public class NeonDashGame extends ApplicationAdapter {
         }
     }
 
+    /** Building dimensions follow the current district's profile, so each
+     *  district has its own skyline: low and wide in the industrial zone,
+     *  tall and narrow in the vertical garden, and so on. */
+    private void randomizeBuildingDims(Building b) {
+        b.width = 1.4f + random.nextFloat() * ZONE_W_MAX[zone];
+        b.height = ZONE_H_MIN[zone] + random.nextFloat() * (ZONE_H_MAX[zone] - ZONE_H_MIN[zone]);
+        b.depth = 2.2f + random.nextFloat() * 3.8f;
+        b.x = b.side * (6.2f + random.nextFloat() * 5f);
+    }
+
     private void addBuilding(int side, float z) {
-        float width = 1.4f + random.nextFloat() * 2.4f;
-        float height = 6f + random.nextFloat() * 17f;
-        float depth = 2.2f + random.nextFloat() * 3.8f;
-        float x = side * (6.2f + random.nextFloat() * 5f);
         int kind = 0;
         Model model = buildingModel;
         if (buildingLargeModel != null && buildingSmallModel != null) {
@@ -298,12 +333,17 @@ public class NeonDashGame extends ApplicationAdapter {
             else diffuse.color.set(baseColor);
         }
         ModelInstance light = new ModelInstance(buildingLightModel);
-        light.transform.setToScaling(1f, height * (0.34f + random.nextFloat() * 0.4f), 1f)
-            .setTranslation(x - side * width * 0.25f, height * 0.5f, z + depth * 0.51f);
-        Building b = new Building(side, body, light, width, height, depth, x);
+        // Per-instance light strip, tinted with the district's neon color.
+        light.materials.set(0, new Material(light.materials.get(0)));
+        ColorAttribute lightDiffuse = (ColorAttribute) light.materials.get(0).get(ColorAttribute.Diffuse);
+        if (lightDiffuse != null) lightDiffuse.color.set(NEON[zone]);
+        Building b = new Building(side, body, light, 0f, 0f, 0f, 0f);
         b.modelKind = kind;
         b.baseColor = baseColor;
         b.z = z;
+        randomizeBuildingDims(b);
+        light.transform.setToScaling(1f, b.height * (0.34f + random.nextFloat() * 0.4f), 1f)
+            .setTranslation(b.x - side * b.width * 0.25f, b.height * 0.5f, z + b.depth * 0.51f);
         placeBuilding(b, z);
         applyBuildingFog(b, z);
         buildings.add(b);
@@ -339,6 +379,7 @@ public class NeonDashGame extends ApplicationAdapter {
     private void installInput() {
         Gdx.input.setInputProcessor(new InputAdapter() {
             @Override public boolean keyDown(int keycode) {
+                if (state == State.SPLASH) { state = State.MENU; return true; }
                 if (keycode == Input.Keys.ESCAPE || keycode == Input.Keys.BACK) {
                     if (state == State.PLAYING) state = State.PAUSED;
                     else if (state == State.PAUSED || state == State.GARAGE) state = State.MENU;
@@ -364,6 +405,7 @@ public class NeonDashGame extends ApplicationAdapter {
     private void handleTouch(int x, int screenY) {
         float w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
         float y = h - screenY;
+        if (state == State.SPLASH) { state = State.MENU; return; }
         if (state == State.MENU) {
             if (inside(x, y, w * 0.2f, h * 0.31f, w * 0.6f, h * 0.105f)) startRun();
             else if (inside(x, y, w * 0.2f, h * 0.17f, w * 0.6f, h * 0.09f)) state = State.GARAGE;
@@ -435,8 +477,9 @@ public class NeonDashGame extends ApplicationAdapter {
         obstacles.clear(); pickups.clear();
         lane = 1; playerX = 0f; playerY = 0f; jumpTimer = 0f;
         spawnTimer = 0.7f; elapsed = 0f; score = 0; runCoins = 0; speed = 11.5f;
-        shieldTimer = magnetTimer = doubleTimer = hitFlash = 0f;
-        zone = 0; state = State.PLAYING;
+        shieldTimer = magnetTimer = doubleTimer = slowTimer = starTimer = hitFlash = 0f;
+        currentSpeed = speed;
+        zone = 0; shownZone = 0; districtBannerTimer = 2.6f; state = State.PLAYING;
         playerModel.materials.first().set(ColorAttribute.createDiffuse(new Color(SKIN_COLORS[selectedSkin])));
         noseModel.materials.first().set(ColorAttribute.createDiffuse(new Color(SKIN_COLORS[selectedSkin])));
     }
@@ -446,6 +489,11 @@ public class NeonDashGame extends ApplicationAdapter {
 
     @Override public void render() {
         float delta = Math.min(Gdx.graphics.getDeltaTime(), 0.05f);
+        uiTime += delta;
+        if (state == State.SPLASH) {
+            splashTimer += delta;
+            if (splashTimer >= 2f) state = State.MENU;
+        }
         if (state == State.PLAYING) updateGame(delta);
         else updateScenery(delta * 0.22f);
         updatePlayer(delta);
@@ -489,14 +537,21 @@ public class NeonDashGame extends ApplicationAdapter {
     private void updateGame(float delta) {
         elapsed += delta;
         zone = ((int)(elapsed / 24f)) % DISTRICTS.length;
+        if (zone != shownZone) { shownZone = zone; districtBannerTimer = 2.6f; }
+        districtBannerTimer = Math.max(0f, districtBannerTimer - delta);
         railModel.materials.first().set(ColorAttribute.createDiffuse(new Color(NEON[zone])));
         speed = Math.min(23f, 11.5f + elapsed * 0.11f + zone * 0.55f);
         score = (int)(elapsed * (doubleTimer > 0 ? 20f : 10f));
         shieldTimer = Math.max(0f, shieldTimer - delta);
         magnetTimer = Math.max(0f, magnetTimer - delta);
         doubleTimer = Math.max(0f, doubleTimer - delta);
+        slowTimer = Math.max(0f, slowTimer - delta);
+        starTimer = Math.max(0f, starTimer - delta);
         hitFlash = Math.max(0f, hitFlash - delta);
-        updateScenery(delta * speed);
+        // Slow motion halves the world speed while active; the ship keeps
+        // its own controls, so the player gets room to react.
+        currentSpeed = speed * (slowTimer > 0f ? 0.55f : 1f);
+        updateScenery(delta * currentSpeed);
 
         spawnTimer -= delta;
         if (spawnTimer <= 0f) spawnWave();
@@ -528,10 +583,7 @@ public class NeonDashGame extends ApplicationAdapter {
     }
 
     private void relocateBuilding(Building b) {
-        b.width = 1.4f + random.nextFloat() * 2.4f;
-        b.height = 6f + random.nextFloat() * 17f;
-        b.depth = 2.2f + random.nextFloat() * 3.8f;
-        b.x = b.side * (6.2f + random.nextFloat() * 5f);
+        randomizeBuildingDims(b);
         // Per-instance color only: the shared building model is never touched,
         // so other buildings keep their own color.
         float tint = 0.85f + random.nextFloat() * 0.15f;
@@ -542,6 +594,9 @@ public class NeonDashGame extends ApplicationAdapter {
         } else {
             b.baseColor.set(tint, tint, tint, 1f);
         }
+        // Recycled buildings adopt the current district's neon light color.
+        ColorAttribute lightDiffuse = (ColorAttribute) b.light.materials.get(0).get(ColorAttribute.Diffuse);
+        if (lightDiffuse != null) lightDiffuse.color.set(NEON[zone]);
         placeBuilding(b, b.z);
         applyBuildingFog(b, b.z);
         b.light.transform.setToScaling(1f, b.height * (0.34f + random.nextFloat() * 0.4f), 1f)
@@ -549,41 +604,131 @@ public class NeonDashGame extends ApplicationAdapter {
     }
 
     private void spawnWave() {
-        int blocked = random.nextInt(3);
-        boolean tall = random.nextFloat() < 0.38f;
-        ModelInstance body;
-        float ox = LANES[blocked], oy;
-        if (tall) {
-            body = new ModelInstance(tallObstacleModel);
-            body.transform.setToTranslation(ox, 1.38f, -34f);
-            oy = 1.38f;
-        } else if (crateModel != null) {
-            body = new ModelInstance(crateModel);
-            float sx = 1.35f / crateSize.x, sy = 0.82f / crateSize.y, sz = 0.95f / crateSize.z;
-            ox = LANES[blocked] - (crateMin.x + crateSize.x * 0.5f) * sx;
-            oy = 0.01f - crateMin.y * sy;
-            float oz = -34f - (crateMin.z + crateSize.z * 0.5f) * sz;
-            body.transform.setToScaling(sx, sy, sz).setTranslation(ox, oy, oz);
+        int safeLane;
+        float roll = random.nextFloat();
+        if (roll < 0.18f && elapsed > 35f) {
+            // Muralha: parede larga bloqueando duas faixas, uma livre.
+            safeLane = random.nextInt(3);
+            spawnWall(safeLane);
+        } else if (roll < 0.36f && elapsed > 15f) {
+            // Sentinela: barreira alta que desliza entre as faixas.
+            spawnMover();
+            safeLane = random.nextInt(3);
+        } else if (roll < 0.58f && elapsed > 20f) {
+            // Zigue-zague: tres caixas baixas em faixas alternadas.
+            safeLane = spawnZigzag();
         } else {
-            body = new ModelInstance(lowObstacleModel);
-            body.transform.setToTranslation(ox, 0.42f, -34f);
-            oy = 0.42f;
+            int blocked = random.nextInt(3);
+            spawnSingle(blocked, -34f);
+            if (elapsed > 30f && random.nextFloat() < 0.30f) {
+                int blocked2 = (blocked + 1 + random.nextInt(2)) % 3;
+                spawnSingle(blocked2, -34f);
+                safeLane = 3 - blocked - blocked2;
+            } else {
+                safeLane = (blocked + 1 + random.nextInt(2)) % 3;
+            }
         }
-        ModelInstance shadow = new ModelInstance(shadowModel);
-        shadow.transform.setToScaling(tall ? 0.8f : 0.9f, 1f, tall ? 0.6f : 0.65f)
-            .setTranslation(LANES[blocked], -0.04f, -34f);
-        obstacles.add(new Obstacle(blocked, body, !tall, ox, oy, shadow));
-        int safeLane = (blocked + 1 + random.nextInt(2)) % 3;
         for (int i = 0; i < 4; i++) addPickup(COIN, safeLane, -27f - i * 2.4f);
         if (random.nextFloat() < 0.17f) {
-            int kind = random.nextInt(3) + 1;
+            int kind = random.nextInt(5) + 1;
             addPickup(kind, safeLane, -38f);
         }
         spawnTimer = Math.max(0.78f, 1.2f - elapsed * 0.0025f) + random.nextFloat() * 0.32f;
     }
 
+    /** One blocked lane: a tall barrier (jump over it and you crash) or a
+     *  low crate (jumpable). The free lanes get the coin line. */
+    private void spawnSingle(int blocked, float z) {
+        boolean tall = random.nextFloat() < 0.38f;
+        ModelInstance body;
+        float ox = LANES[blocked], oy;
+        int type;
+        if (tall) {
+            type = OBS_TALL;
+            body = new ModelInstance(tallObstacleModel);
+            body.transform.setToTranslation(ox, 1.38f, z);
+            oy = 1.38f;
+        } else {
+            type = OBS_LOW;
+            if (crateModel != null) {
+                body = new ModelInstance(crateModel);
+                float sx = 1.35f / crateSize.x, sy = 0.82f / crateSize.y, sz = 0.95f / crateSize.z;
+                ox = LANES[blocked] - (crateMin.x + crateSize.x * 0.5f) * sx;
+                oy = 0.01f - crateMin.y * sy;
+                float oz = z - (crateMin.z + crateSize.z * 0.5f) * sz;
+                body.transform.setToScaling(sx, sy, sz).setTranslation(ox, oy, oz);
+            } else {
+                body = new ModelInstance(lowObstacleModel);
+                body.transform.setToTranslation(ox, 0.42f, z);
+                oy = 0.42f;
+            }
+        }
+        ModelInstance shadow = new ModelInstance(shadowModel);
+        shadow.transform.setToScaling(tall ? 0.8f : 0.9f, 1f, tall ? 0.6f : 0.65f)
+            .setTranslation(LANES[blocked], -0.04f, z);
+        obstacles.add(new Obstacle(type, blocked, body, !tall, ox, oy, shadow, LANES[blocked]));
+    }
+
+    /** A low crate at an arbitrary z, used by the zigzag pattern. */
+    private void spawnLow(int blocked, float z) {
+        ModelInstance body;
+        float ox = LANES[blocked], oy;
+        if (crateModel != null) {
+            body = new ModelInstance(crateModel);
+            float sx = 1.35f / crateSize.x, sy = 0.82f / crateSize.y, sz = 0.95f / crateSize.z;
+            ox = LANES[blocked] - (crateMin.x + crateSize.x * 0.5f) * sx;
+            oy = 0.01f - crateMin.y * sy;
+            float oz = z - (crateMin.z + crateSize.z * 0.5f) * sz;
+            body.transform.setToScaling(sx, sy, sz).setTranslation(ox, oy, oz);
+        } else {
+            body = new ModelInstance(lowObstacleModel);
+            body.transform.setToTranslation(ox, 0.42f, z);
+            oy = 0.42f;
+        }
+        ModelInstance shadow = new ModelInstance(shadowModel);
+        shadow.transform.setToScaling(0.9f, 1f, 0.65f).setTranslation(LANES[blocked], -0.04f, z);
+        obstacles.add(new Obstacle(OBS_LOW, blocked, body, true, ox, oy, shadow, LANES[blocked]));
+    }
+
+    /** Sentinela: a tall orange barrier that slides from lane to lane as it
+     *  approaches. Dodge it by watching where it is, not by jumping. */
+    private void spawnMover() {
+        ModelInstance body = new ModelInstance(moverModel);
+        body.transform.setToTranslation(0f, 1.38f, -34f);
+        ModelInstance shadow = new ModelInstance(shadowModel);
+        shadow.transform.setToScaling(0.8f, 1f, 0.6f).setTranslation(0f, -0.04f, -34f);
+        Obstacle mover = new Obstacle(OBS_MOVER, 1, body, false, 0f, 1.38f, shadow, 0f);
+        mover.phase = random.nextFloat() * 6.28f;
+        obstacles.add(mover);
+    }
+
+    /** Muralha: a wide wall covering two lanes; only the free lane is safe.
+     *  The obstacle's lane field stores the free lane. */
+    private void spawnWall(int freeLane) {
+        int first = (freeLane + 1) % 3, second = (freeLane + 2) % 3;
+        float centerX = (LANES[first] + LANES[second]) * 0.5f;
+        ModelInstance body = new ModelInstance(wallModel);
+        body.transform.setToTranslation(centerX, 1.38f, -34f);
+        ModelInstance shadow = new ModelInstance(shadowModel);
+        shadow.transform.setToScaling(2.6f, 1f, 0.65f).setTranslation(centerX, -0.04f, -34f);
+        obstacles.add(new Obstacle(OBS_WALL, freeLane, body, false, centerX, 1.38f, shadow, centerX));
+    }
+
+    /** Zigue-zague: three low crates on alternating lanes, 6.5 units apart.
+     *  Returns a lane that is free at the first step, for the coin line. */
+    private int spawnZigzag() {
+        int first = random.nextInt(3);
+        int second = (first + 1 + random.nextInt(2)) % 3;
+        int third = 3 - first - second;
+        spawnLow(first, -34f);
+        spawnLow(second, -40.5f);
+        spawnLow(third, -47f);
+        return (first + 1 + random.nextInt(2)) % 3;
+    }
+
     private void addPickup(int kind, int laneIndex, float z) {
-        Model model = kind == COIN ? coinModel : kind == SHIELD ? shieldModel : kind == MAGNET ? magnetModel : doubleModel;
+        Model model = kind == COIN ? coinModel : kind == SHIELD ? shieldModel : kind == MAGNET ? magnetModel
+            : kind == DOUBLE_SCORE ? doubleModel : kind == SLOW ? slowModel : starModel;
         ModelInstance instance = new ModelInstance(model);
         instance.transform.setToTranslation(LANES[laneIndex], kind == COIN ? 0.95f : 1.25f, z);
         if (kind == COIN) instance.transform.rotate(Vector3.X, 90f);
@@ -595,12 +740,24 @@ public class NeonDashGame extends ApplicationAdapter {
         while (it.hasNext()) {
             Obstacle o = it.next();
             Vector3 p = o.body.transform.getTranslation(new Vector3());
-            p.z += speed * delta;
-            o.body.transform.setTranslation(o.x, o.y, p.z);
-            o.shadow.transform.setTranslation(LANES[o.lane], -0.04f, p.z);
-            if (p.z > 3.5f) it.remove();
-            else if (Math.abs(p.z - 1.1f) < 0.78f && o.lane == lane && !(o.jumpable && playerY > 0.88f)) {
-                if (shieldTimer > 0f) { shieldTimer = 0f; hitFlash = 0.45f; it.remove(); }
+            p.z += currentSpeed * delta;
+            if (o.type == OBS_MOVER) {
+                // The sentinel slides between lanes as it approaches.
+                o.x = (float)Math.sin(elapsed * 1.9f + o.phase) * 2.1f;
+                o.shadowX = o.x;
+                o.body.transform.setTranslation(o.x, o.y, p.z);
+            } else {
+                o.body.transform.setTranslation(o.x, o.y, p.z);
+            }
+            o.shadow.transform.setTranslation(o.shadowX, -0.04f, p.z);
+            if (p.z > 3.5f) { it.remove(); continue; }
+            boolean hit;
+            if (o.type == OBS_WALL) hit = lane != o.lane; // o.lane is the free lane
+            else if (o.type == OBS_MOVER) hit = Math.abs(playerX - o.x) < 1.05f;
+            else hit = o.lane == lane;
+            if (Math.abs(p.z - 1.1f) < 0.78f && hit && !(o.jumpable && playerY > 0.88f)) {
+                if (starTimer > 0f) { hitFlash = 0.3f; it.remove(); }
+                else if (shieldTimer > 0f) { shieldTimer = 0f; hitFlash = 0.45f; it.remove(); }
                 else { finishRun(); return; }
             }
         }
@@ -611,7 +768,7 @@ public class NeonDashGame extends ApplicationAdapter {
         while (it.hasNext()) {
             Pickup p = it.next();
             Vector3 pos = p.model.transform.getTranslation(new Vector3());
-            pos.z += speed * delta;
+            pos.z += currentSpeed * delta;
             if (p.kind == COIN && magnetTimer > 0f && pos.z > -9f && Math.abs(p.lane - lane) <= 1) {
                 pos.x = MathUtils.lerp(pos.x, playerX, delta * 5f);
             }
@@ -634,6 +791,8 @@ public class NeonDashGame extends ApplicationAdapter {
         if (kind == SHIELD) shieldTimer = 8f;
         if (kind == MAGNET) magnetTimer = 10f;
         if (kind == DOUBLE_SCORE) doubleTimer = 10f;
+        if (kind == SLOW) slowTimer = 6f;
+        if (kind == STAR) starTimer = 6f;
         hitFlash = 0.12f;
     }
 
@@ -680,7 +839,9 @@ public class NeonDashGame extends ApplicationAdapter {
         float crop = Math.max(0f, (1f - screenAspect / imageAspect) * 0.5f);
         Color tint = zone == 1 ? new Color(0.82f, 0.78f, 1f, 1f)
             : zone == 2 ? new Color(0.75f, 1f, 0.9f, 1f)
-            : zone == 3 ? new Color(1f, 0.76f, 0.9f, 1f) : Color.WHITE;
+            : zone == 3 ? new Color(1f, 0.76f, 0.9f, 1f)
+            : zone == 4 ? new Color(1f, 0.85f, 0.6f, 1f)
+            : zone == 5 ? new Color(0.8f, 1f, 0.85f, 1f) : Color.WHITE;
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
         uiBatch.begin();
         uiBatch.setColor(tint);
@@ -693,7 +854,25 @@ public class NeonDashGame extends ApplicationAdapter {
         float w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
         uiBatch.begin();
-        if (state == State.PLAYING) {
+        if (state == State.SPLASH) {
+            // Splash: the logo scales in with a fade over the living city.
+            float p = MathUtils.clamp(splashTimer / 1.2f, 0f, 1f);
+            float pulse = 1f + 0.02f * (float)Math.sin(splashTimer * 5f);
+            float s = Math.min(w * 0.8f, h * 0.34f) * (0.8f + 0.2f * p) * pulse;
+            float alpha = MathUtils.clamp(splashTimer / 0.6f, 0f, 1f);
+            if (logoTexture != null) {
+                uiBatch.setColor(1f, 1f, 1f, alpha);
+                uiBatch.draw(logoTexture, (w - s) * 0.5f, (h - s) * 0.5f, s, s);
+                uiBatch.setColor(Color.WHITE);
+            } else {
+                drawTextCentered("NEON", w * 0.5f, h * 0.60f, new Color(0.22f, 1f, 0.86f, alpha), 2.2f, w);
+                drawTextCentered("DASH 3D", w * 0.5f, h * 0.54f, new Color(1f, 1f, 1f, alpha), 1.6f, w);
+            }
+            if (splashTimer > 0.9f) {
+                drawTextCentered("TOQUE PARA CONTINUAR", w * 0.5f, h * 0.22f,
+                    new Color(0.72f, 0.84f, 1f, alpha), 0.8f, w);
+            }
+        } else if (state == State.PLAYING) {
             drawRect(18, h - 82, 184, 64, new Color(0.02f, 0.04f, 0.1f, 0.72f));
             drawText("PONTOS  " + score, 32, h - 40, Color.WHITE, 1.1f);
             drawText("MOEDAS  " + runCoins, 32, h - 65, new Color(1f, 0.8f, 0.25f, 1f), 0.9f);
@@ -703,14 +882,33 @@ public class NeonDashGame extends ApplicationAdapter {
             if (shieldTimer > 0) drawText("ESCUDO " + (int)shieldTimer + "s", 20, 64, new Color(0.3f, 0.85f, 1f, 1f), 0.82f);
             if (magnetTimer > 0) drawText("IMA " + (int)magnetTimer + "s", 20, 88, new Color(1f, 0.45f, 0.8f, 1f), 0.82f);
             if (doubleTimer > 0) drawText("2X PONTOS", 20, 112, new Color(0.65f, 1f, 0.45f, 1f), 0.82f);
+            if (slowTimer > 0) drawText("CAM. LENTA " + (int)slowTimer + "s", 20, 136, new Color(0.6f, 0.95f, 1f, 1f), 0.82f);
+            if (starTimer > 0) drawText("ESTRELA " + (int)starTimer + "s", 20, 160, new Color(1f, 0.62f, 0.1f, 1f), 0.82f);
+            if (districtBannerTimer > 0f) {
+                float a = MathUtils.clamp(districtBannerTimer, 0f, 1f);
+                drawTextCentered("DISTRITO", w * 0.5f, h * 0.66f, new Color(0.7f, 0.85f, 1f, a), 0.9f, w);
+                drawTextCentered(DISTRICTS[zone], w * 0.5f, h * 0.60f,
+                    new Color(NEON[zone].r, NEON[zone].g, NEON[zone].b, a), 1.6f, w);
+            }
         } else if (state == State.MENU) {
-            drawRect(w * 0.07f, h * 0.56f, w * 0.86f, h * 0.32f, new Color(0.015f, 0.025f, 0.08f, 0.76f));
-            drawText("NEON", w * 0.29f, h * 0.81f, new Color(0.22f, 1f, 0.86f, 1f), 2.2f);
-            drawText("DASH 3D", w * 0.29f, h * 0.74f, Color.WHITE, 1.6f);
-            drawText("4 DISTRITOS  •  PODERES  •  GARAGEM", w * 0.13f, h * 0.64f, new Color(0.72f, 0.84f, 1f, 1f), 0.78f);
-            drawButton("JOGAR", w * 0.2f, h * 0.31f, w * 0.6f, h * 0.105f, NEON[zone]);
+            // Home screen: big logo on top, slogan, record highlight, and a
+            // pulsing "tap to play" button. The garage button stays below.
+            if (logoTexture != null) {
+                float s = Math.min(w * 0.82f, h * 0.34f);
+                uiBatch.draw(logoTexture, (w - s) * 0.5f, h * 0.98f - s, s, s);
+            } else {
+                drawText("NEON", w * 0.29f, h * 0.81f, new Color(0.22f, 1f, 0.86f, 1f), 2.2f);
+                drawText("DASH 3D", w * 0.29f, h * 0.74f, Color.WHITE, 1.6f);
+            }
+            drawTextCentered("DESVIE  •  COLETE  •  SOBREVIVA", w * 0.5f, h * 0.585f, NEON[zone], 0.92f, w);
+            drawTextCentered("6 DISTRITOS  •  5 PODERES  •  GARAGEM", w * 0.5f, h * 0.545f, new Color(0.72f, 0.84f, 1f, 1f), 0.78f, w);
+            drawRect(w * 0.25f, h * 0.47f, w * 0.5f, h * 0.045f, new Color(0.02f, 0.04f, 0.1f, 0.72f));
+            drawTextCentered("RECORDE  " + best, w * 0.5f, h * 0.50f, new Color(1f, 0.8f, 0.25f, 1f), 0.95f, w);
+            float glow = 0.16f + 0.12f * (0.5f + 0.5f * (float)Math.sin(uiTime * 5f));
+            drawRect(w * 0.2f - 8f, h * 0.31f - 8f, w * 0.6f + 16f, h * 0.105f + 16f,
+                new Color(NEON[zone].r, NEON[zone].g, NEON[zone].b, glow));
+            drawButton("TOQUE PARA JOGAR", w * 0.2f, h * 0.31f, w * 0.6f, h * 0.105f, NEON[zone]);
             drawButton("GARAGEM  •  " + totalCoins + " MOEDAS", w * 0.2f, h * 0.17f, w * 0.6f, h * 0.09f, new Color(0.48f, 0.28f, 0.85f, 1f));
-            drawText("RECORDE  " + best, w * 0.33f, h * 0.1f, Color.WHITE, 0.9f);
         } else if (state == State.GARAGE) {
             drawRect(w * 0.07f, h * 0.78f, w * 0.86f, h * 0.14f, new Color(0.015f, 0.025f, 0.08f, 0.90f));
             drawRect(w * 0.07f, h * 0.78f, 5f * uiScale(w), h * 0.14f, NEON[zone]);
@@ -739,6 +937,8 @@ public class NeonDashGame extends ApplicationAdapter {
                     selectedSkin == i ? NEON[zone] : new Color(0.77f, 0.84f, 1f, 1f), 0.72f, w);
             }
             drawButton("VOLTAR", w * 0.18f, h * 0.075f, w * 0.64f, h * 0.075f, NEON[zone], w);
+            drawTextCentered("PODERES: ESCUDO  •  IMA  •  2X  •  CAM. LENTA  •  ESTRELA",
+                w * 0.5f, h * 0.20f, new Color(0.72f, 0.84f, 1f, 1f), 0.7f, w);
         } else {
             drawRect(w * 0.10f, h * 0.43f, w * 0.80f, h * 0.37f, new Color(0.015f, 0.025f, 0.08f, 0.9f));
             if (state == State.PAUSED) {
@@ -810,6 +1010,7 @@ public class NeonDashGame extends ApplicationAdapter {
         if (font != null) font.dispose();
         if (pixel != null) pixel.dispose();
         if (skylineTexture != null) skylineTexture.dispose();
+        if (logoTexture != null) logoTexture.dispose();
         if (roadModel != null) roadModel.dispose();
         if (markModel != null) markModel.dispose();
         if (railModel != null) railModel.dispose();
@@ -825,6 +1026,10 @@ public class NeonDashGame extends ApplicationAdapter {
         if (shieldModel != null) shieldModel.dispose();
         if (magnetModel != null) magnetModel.dispose();
         if (doubleModel != null) doubleModel.dispose();
+        if (slowModel != null) slowModel.dispose();
+        if (starModel != null) starModel.dispose();
+        if (moverModel != null) moverModel.dispose();
+        if (wallModel != null) wallModel.dispose();
         if (buildingModel != null) buildingModel.dispose();
         if (buildingLightModel != null) buildingLightModel.dispose();
         if (buildingLargeModel != null) buildingLargeModel.dispose();
@@ -835,10 +1040,14 @@ public class NeonDashGame extends ApplicationAdapter {
     }
 
     private static final class Obstacle {
-        final int lane; final ModelInstance body; final boolean jumpable;
-        final float x, y; final ModelInstance shadow;
-        Obstacle(int lane, ModelInstance body, boolean jumpable, float x, float y, ModelInstance shadow) {
-            this.lane = lane; this.body = body; this.jumpable = jumpable; this.x = x; this.y = y; this.shadow = shadow;
+        final int type, lane; final ModelInstance body; final boolean jumpable;
+        float x, y, shadowX, phase; final ModelInstance shadow;
+        // lane: blocked lane for LOW/TALL, center lane (1) for MOVER,
+        // free lane for WALL. shadowX: where the fake shadow sits.
+        Obstacle(int type, int lane, ModelInstance body, boolean jumpable, float x, float y,
+                ModelInstance shadow, float shadowX) {
+            this.type = type; this.lane = lane; this.body = body; this.jumpable = jumpable;
+            this.x = x; this.y = y; this.shadow = shadow; this.shadowX = shadowX;
         }
     }
     private static final class Pickup {

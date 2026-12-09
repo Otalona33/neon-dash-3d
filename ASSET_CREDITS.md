@@ -20,10 +20,16 @@ Os pacotes originais são mantidos dentro do APK para conservar as atribuições
 
 ## Música
 
-Trilhas de [Kevin MacLeod](https://incompetech.com/) (incompetech.com), sob [CC-BY](https://creativecommons.org/licenses/by/3.0/) — atribuição obrigatória, registrada aqui. Arquivos em `android/src/main/assets/music/`:
+Trilhas originais compostas para o jogo ("Neon Dash Sound", nome fictício — sem artista, banda ou selo real), em synthwave eletrônico moderno, geradas por síntese procedural. Arquivos em `android/src/main/assets/music/`:
 
-- "Mining by Moonlight" — menu (calma, 81 BPM, 3:24). https://incompetech.com/music/royalty-free/mp3-royaltyfree/Mining%20by%20Moonlight.mp3
-- "Bit Shift" — corrida (synthwave/arcade energético, 3:12). https://incompetech.com/music/royalty-free/mp3-royaltyfree/Bit%20Shift.mp3
+- "Neon Amanhecer" (`menu-synthwave.mp3`) — menu (calma, 96 BPM, 2:00, em loop).
+- "Neon Velocidade" (`race-synthwave.mp3`) — corrida (energética, 128 BPM, 2:00, em loop).
+
+As faixas anteriores ("Mining by Moonlight" e "Bit Shift", de Kevin MacLeod, CC-BY) foram substituídas na versão 1.7.0 porque soavam como chiptune/8-bit.
+
+## Veículos
+
+Os veículos (Nave Cometa, Kart Tucano, Compacto Brisa 1.0 e Esportivo Falcão GT) são construídos no código a partir de primitivas libGDX (carroceria, cabine com vidro, rodas com calota, aerofólio, faróis, faixa de neon, escapamento, grade e para-choques) — nenhum modelo externo de veículo é usado. A nave do jogador usa o modelo `Spaceship3.obj` (Quaternius, CC0, acima). Marcas fictícias (ÓRBITA, TUCANO, BRISA MOTORS, FALCÃO) — nenhuma marca real.
 
 ## Fundo
 

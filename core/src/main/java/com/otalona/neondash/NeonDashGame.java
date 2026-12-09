@@ -1718,6 +1718,7 @@ public class NeonDashGame extends ApplicationAdapter {
                 new Color(NEON[zone].r, NEON[zone].g, NEON[zone].b, glow));
             drawButton("TOQUE PARA JOGAR", w * 0.2f, h * 0.31f, w * 0.6f, h * 0.105f, NEON[zone]);
             drawButton("GARAGEM  •  " + totalCoins + " MOEDAS", w * 0.2f, h * 0.17f, w * 0.6f, h * 0.09f, new Color(0.48f, 0.28f, 0.85f, 1f));
+            drawTextCentered("Desenvolvido por Loba", w * 0.5f, h * 0.06f, new Color(0.6f, 0.72f, 0.9f, 1f), 0.62f, w);
         } else if (state == State.GARAGE) {
             drawRect(w * 0.07f, h * 0.78f, w * 0.86f, h * 0.14f, new Color(0.015f, 0.025f, 0.08f, 0.90f));
             drawRect(w * 0.07f, h * 0.78f, 5f * uiScale(w), h * 0.14f, NEON[zone]);

@@ -1,5 +1,7 @@
 # Neon Dash 3D
 
+**Desenvolvido por Loba.**
+
 [Baixar o projeto Android completo (ZIP)](https://github.com/Otalona33/neon-dash-3d/archive/refs/heads/main.zip) · [Repositório público no GitHub](https://github.com/Otalona33/neon-dash-3d)
 
 Um jogo 3D de corrida infinita para Android, feito em Java com libGDX. Corra por seis distritos futuristas numa pista com curvas e ladeiras, troque de faixa, pule barreiras, desvie de sentinelas e muralhas, colete moedas, atire nos obstáculos e nos rivais, dispute posição com 3 corredores rivais e use escudo, ímã, multiplicador de pontos, câmera lenta e estrela. Desbloqueie veículos e visuais na garagem e bata seu recorde local.

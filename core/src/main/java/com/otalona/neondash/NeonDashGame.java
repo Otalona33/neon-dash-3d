@@ -13,21 +13,29 @@ import com.badlogic.gdx.graphics.Texture.TextureFilter;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g3d.Attribute;
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
+import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
+import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.graphics.g3d.loader.ObjLoader;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.ScreenUtils;
 import java.util.Iterator;
 import java.util.Random;
+import net.mgsx.gltf.loaders.gltf.GLTFLoader;
+import net.mgsx.gltf.scene3d.attributes.PBRColorAttribute;
+import net.mgsx.gltf.scene3d.attributes.PBRTextureAttribute;
+import net.mgsx.gltf.scene3d.scene.SceneAsset;
 
 /** Neon Dash 3D: a touch-controlled endless runner built with libGDX. */
 public class NeonDashGame extends ApplicationAdapter {
@@ -65,6 +73,18 @@ public class NeonDashGame extends ApplicationAdapter {
     private Model roadModel, markModel, railModel, playerModel, cockpitModel, wingModel, noseModel, engineModel, lampModel;
     private Model lowObstacleModel, tallObstacleModel, coinModel, shieldModel, magnetModel, doubleModel;
     private Model buildingModel, buildingLightModel;
+    private Model buildingLargeModel, buildingSmallModel, crateModel;
+    private final Vector3 buildingLargeMin = new Vector3(), buildingLargeSize = new Vector3();
+    private final Vector3 buildingSmallMin = new Vector3(), buildingSmallSize = new Vector3();
+    private final Vector3 crateMin = new Vector3(), crateSize = new Vector3();
+    private static final Vector3 UNIT_MIN = new Vector3(-0.5f, -0.5f, -0.5f);
+    private static final Vector3 UNIT_SIZE = new Vector3(1f, 1f, 1f);
+    private Model shadowModel;
+    private ModelInstance playerShadow;
+    private final BlendingAttribute playerShadowBlending =
+        new BlendingAttribute(true, GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 0.45f);
+    private float camX = 0f, camFov = 66f;
+    private final Color fogScratch = new Color();
     private Model importedShipModel;
     private ModelInstance road, leftRail, rightRail, player, cockpit, leftWing, rightWing, nose;
     private ModelInstance leftEngine, rightEngine, leftLamp, rightLamp;
@@ -101,6 +121,7 @@ public class NeonDashGame extends ApplicationAdapter {
         environment = new Environment();
         environment.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.72f, 0.78f, 0.95f, 1f));
         environment.add(new DirectionalLight().set(0.92f, 0.94f, 1f, -0.45f, -1f, -0.3f));
+        loadGltfModels();
         buildWorld();
         loadImportedShip();
         loadProgress();
@@ -129,6 +150,13 @@ public class NeonDashGame extends ApplicationAdapter {
         doubleModel = b.createSphere(0.78f, 0.78f, 0.78f, 16, 12, mat(new Color(0.55f, 1f, 0.38f, 1f)), attrs);
         buildingModel = b.createBox(1f, 1f, 1f, mat(new Color(0.10f, 0.14f, 0.3f, 1f)), attrs);
         buildingLightModel = b.createBox(0.1f, 1f, 0.06f, mat(new Color(0.12f, 0.8f, 1f, 1f)), attrs);
+        shadowModel = b.createCylinder(1.8f, 0.02f, 1.8f, 16, new Material(
+            new BlendingAttribute(true, GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 0.45f),
+            ColorAttribute.createDiffuse(new Color(0f, 0f, 0f, 1f))), attrs);
+        playerShadow = new ModelInstance(shadowModel);
+        playerShadow.materials.set(0, new Material(playerShadowBlending,
+            ColorAttribute.createDiffuse(new Color(0f, 0f, 0f, 1f))));
+        playerShadow.transform.setToScaling(1f, 1f, 1f).setTranslation(0f, -0.04f, 1.1f);
 
         road = new ModelInstance(roadModel); road.transform.setToTranslation(0f, -0.28f, -17f);
         leftRail = new ModelInstance(railModel); leftRail.transform.setToTranslation(-4.45f, -0.02f, -17f);
@@ -184,17 +212,128 @@ public class NeonDashGame extends ApplicationAdapter {
         }
     }
 
+    /** Loads the CC0 glTF models downloaded by scripts/fetch_game_assets.py.
+     *  Falls back to the built-in primitives (per model) when a file cannot be loaded. */
+    private void loadGltfModels() {
+        buildingLargeModel = loadGltfModel("models/quaternius/city/Building_Large_2.gltf",
+            buildingLargeMin, buildingLargeSize);
+        buildingSmallModel = loadGltfModel("models/quaternius/city/Building_Small_1.gltf",
+            buildingSmallMin, buildingSmallSize);
+        crateModel = loadGltfModel("models/quaternius/scifi/Prop_Crate_Large.gltf", crateMin, crateSize);
+    }
+
+    private Model loadGltfModel(String path, Vector3 outMin, Vector3 outSize) {
+        try {
+            SceneAsset asset = new GLTFLoader().load(Gdx.files.internal(path));
+            Model model = asset.scene.model;
+            convertToStandardMaterials(model);
+            BoundingBox bounds = new BoundingBox();
+            model.calculateBoundingBox(bounds);
+            bounds.getMin(outMin);
+            outSize.set(bounds.getDimensions(new Vector3()));
+            Gdx.app.log("NeonDash", "Loaded glTF model: " + path + " size=" + outSize);
+            return model;
+        } catch (RuntimeException error) {
+            Gdx.app.error("NeonDash", "glTF model could not be loaded: " + path + "; using primitive fallback", error);
+            outMin.set(UNIT_MIN);
+            outSize.set(UNIT_SIZE);
+            return null;
+        }
+    }
+
+    /** gdx-gltf creates PBR materials, which the game's DefaultShader ignores
+     *  (models would render white). Convert each material to the standard
+     *  attributes the DefaultShader understands: diffuse texture + diffuse color. */
+    private static void convertToStandardMaterials(Model model) {
+        for (Material src : model.materials) {
+            PBRColorAttribute baseColor = (PBRColorAttribute) src.get(PBRColorAttribute.BaseColorFactor);
+            PBRTextureAttribute baseTex = (PBRTextureAttribute) src.get(PBRTextureAttribute.BaseColorTexture);
+            ColorAttribute emissive = (ColorAttribute) src.get(ColorAttribute.Emissive);
+            Array<Attribute> copy = new Array<Attribute>();
+            for (Attribute attr : src) copy.add(attr);
+            for (Attribute attr : copy) {
+                if (attr.getClass().getName().startsWith("net.mgsx.gltf.")) src.remove(attr.type);
+            }
+            if (baseTex != null) src.set(TextureAttribute.createDiffuse(baseTex.textureDescription.texture));
+            if (baseColor != null) src.set(ColorAttribute.createDiffuse(new Color(baseColor.color)));
+            else if (baseTex == null) src.set(ColorAttribute.createDiffuse(Color.WHITE));
+            if (emissive != null) src.set(ColorAttribute.createEmissive(new Color(emissive.color)));
+        }
+    }
+
     private void addBuilding(int side, float z) {
         float width = 1.4f + random.nextFloat() * 2.4f;
         float height = 6f + random.nextFloat() * 17f;
         float depth = 2.2f + random.nextFloat() * 3.8f;
         float x = side * (6.2f + random.nextFloat() * 5f);
-        ModelInstance body = new ModelInstance(buildingModel);
-        body.transform.setToScaling(width, height, depth).setTranslation(x, height * 0.5f - 0.12f, z);
+        int kind = 0;
+        Model model = buildingModel;
+        if (buildingLargeModel != null && buildingSmallModel != null) {
+            kind = random.nextFloat() < 0.5f ? 1 : 2;
+            model = kind == 1 ? buildingLargeModel : buildingSmallModel;
+        } else if (buildingLargeModel != null) {
+            kind = 1;
+            model = buildingLargeModel;
+        } else if (buildingSmallModel != null) {
+            kind = 2;
+            model = buildingSmallModel;
+        }
+        ModelInstance body = new ModelInstance(model);
+        // Per-instance material copies: tint and fog must not leak to other buildings.
+        for (int i = 0; i < body.materials.size; i++) body.materials.set(i, new Material(body.materials.get(i)));
+        float tint = 0.85f + random.nextFloat() * 0.15f;
+        Color baseColor;
+        if (kind == 0) {
+            int colorIndex = random.nextInt(4);
+            baseColor = new Color(0.075f + colorIndex * 0.014f, 0.10f + colorIndex * 0.018f,
+                0.22f + colorIndex * 0.045f, 1f);
+            baseColor.mul(tint);
+        } else {
+            baseColor = new Color(tint, tint, tint, 1f);
+        }
+        // Every material needs a diffuse color so tint/fog can be applied per frame.
+        for (Material m : body.materials) {
+            ColorAttribute diffuse = (ColorAttribute) m.get(ColorAttribute.Diffuse);
+            if (diffuse == null) m.set(ColorAttribute.createDiffuse(new Color(baseColor)));
+            else diffuse.color.set(baseColor);
+        }
         ModelInstance light = new ModelInstance(buildingLightModel);
         light.transform.setToScaling(1f, height * (0.34f + random.nextFloat() * 0.4f), 1f)
             .setTranslation(x - side * width * 0.25f, height * 0.5f, z + depth * 0.51f);
-        buildings.add(new Building(side, body, light, width, height, depth, x));
+        Building b = new Building(side, body, light, width, height, depth, x);
+        b.modelKind = kind;
+        b.baseColor = baseColor;
+        b.z = z;
+        placeBuilding(b, z);
+        applyBuildingFog(b, z);
+        buildings.add(b);
+    }
+
+    /** Positions a building body from its stored dimensions, centering the
+     *  model horizontally and resting its base at y = -0.12. Works for the
+     *  unit box (min -0.5, size 1) and for glTF models (arbitrary bounds). */
+    private void placeBuilding(Building b, float z) {
+        Vector3 min, size;
+        if (b.modelKind == 1) { min = buildingLargeMin; size = buildingLargeSize; }
+        else if (b.modelKind == 2) { min = buildingSmallMin; size = buildingSmallSize; }
+        else { min = UNIT_MIN; size = UNIT_SIZE; }
+        float sx = b.width / size.x, sy = b.height / size.y, sz = b.depth / size.z;
+        float tx = b.x - (min.x + size.x * 0.5f) * sx;
+        float ty = -0.12f - min.y * sy;
+        float tz = z - (min.z + size.z * 0.5f) * sz;
+        b.body.transform.setToScaling(sx, sy, sz).setTranslation(tx, ty, tz);
+    }
+
+    /** Fake fog without a custom shader: fade the building's diffuse color
+     *  toward the district sky color as it gets farther from the camera. */
+    private void applyBuildingFog(Building b, float z) {
+        float dist = 11.5f - z;
+        float t = MathUtils.clamp((dist - 30f) / 45f, 0f, 1f) * 0.85f;
+        fogScratch.set(b.baseColor).lerp(SKY[zone], t);
+        for (Material m : b.body.materials) {
+            ColorAttribute diffuse = (ColorAttribute) m.get(ColorAttribute.Diffuse);
+            if (diffuse != null) diffuse.color.set(fogScratch);
+        }
     }
 
     private void installInput() {
@@ -314,13 +453,26 @@ public class NeonDashGame extends ApplicationAdapter {
         drawBackdrop();
         Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
-        camera.viewportWidth = Gdx.graphics.getWidth(); camera.viewportHeight = Gdx.graphics.getHeight(); camera.update();
+        camera.viewportWidth = Gdx.graphics.getWidth(); camera.viewportHeight = Gdx.graphics.getHeight();
+        // Living camera: follows the player sideways, opens the FOV with
+        // speed and rolls slightly on lane changes.
+        camX = MathUtils.lerp(camX, playerX * 0.45f, Math.min(1f, delta * 5f));
+        float targetFov = 66f + (speed - 11.5f) / 11.5f * 12f;
+        camFov = MathUtils.lerp(camFov, targetFov, Math.min(1f, delta * 3f));
+        camera.fieldOfView = camFov;
+        float roll = MathUtils.clamp((playerX - camX) * 0.06f, -0.06f, 0.06f);
+        camera.up.set((float)Math.sin(roll), (float)Math.cos(roll), 0f);
+        camera.position.set(camX, 7.0f, 11.5f);
+        camera.lookAt(camX * 0.55f, 0.6f, -9f);
+        camera.update();
 
         modelBatch.begin(camera);
         modelBatch.render(road, environment);
         modelBatch.render(leftRail, environment); modelBatch.render(rightRail, environment);
         for (ModelInstance mark : laneMarks) modelBatch.render(mark, environment);
         for (Building building : buildings) { modelBatch.render(building.body, environment); modelBatch.render(building.light, environment); }
+        modelBatch.render(playerShadow, environment);
+        for (Obstacle obstacle : obstacles) modelBatch.render(obstacle.shadow, environment);
         if (importedShip != null) modelBatch.render(importedShip, environment);
         else {
             modelBatch.render(player, environment); modelBatch.render(nose, environment); modelBatch.render(cockpit, environment);
@@ -360,37 +512,67 @@ public class NeonDashGame extends ApplicationAdapter {
             mark.transform.setToTranslation(mark.transform.getTranslation(new Vector3()).x, -0.08f, z);
         }
         for (Building b : buildings) {
-            float z = b.body.transform.getTranslation(new Vector3()).z + amount;
-            if (z > 17f) {
-                z -= 84.6f;
-                relocateBuilding(b, z);
+            // The body's transform z includes a centering offset for glTF
+            // models, so the logical z is tracked on the building itself.
+            b.z += amount;
+            if (b.z > 17f) {
+                b.z -= 84.6f;
+                relocateBuilding(b);
             } else {
-                b.body.transform.setToScaling(b.width, b.height, b.depth).setTranslation(b.x, b.height * 0.5f - 0.12f, z);
+                placeBuilding(b, b.z);
+                applyBuildingFog(b, b.z);
                 b.light.transform.setToScaling(1f, b.height * 0.42f, 1f)
-                    .setTranslation(b.x - b.side * b.width * 0.25f, b.height * 0.5f, z + b.depth * 0.51f);
+                    .setTranslation(b.x - b.side * b.width * 0.25f, b.height * 0.5f, b.z + b.depth * 0.51f);
             }
         }
     }
 
-    private void relocateBuilding(Building b, float z) {
+    private void relocateBuilding(Building b) {
         b.width = 1.4f + random.nextFloat() * 2.4f;
         b.height = 6f + random.nextFloat() * 17f;
         b.depth = 2.2f + random.nextFloat() * 3.8f;
         b.x = b.side * (6.2f + random.nextFloat() * 5f);
-        int colorIndex = random.nextInt(4);
-        buildingModel.materials.first().set(ColorAttribute.createDiffuse(new Color(
-            0.075f + colorIndex * 0.014f, 0.10f + colorIndex * 0.018f, 0.22f + colorIndex * 0.045f, 1f)));
-        b.body.transform.setToScaling(b.width, b.height, b.depth).setTranslation(b.x, b.height * 0.5f - 0.12f, z);
+        // Per-instance color only: the shared building model is never touched,
+        // so other buildings keep their own color.
+        float tint = 0.85f + random.nextFloat() * 0.15f;
+        if (b.modelKind == 0) {
+            int colorIndex = random.nextInt(4);
+            b.baseColor.set(0.075f + colorIndex * 0.014f, 0.10f + colorIndex * 0.018f,
+                0.22f + colorIndex * 0.045f, 1f).mul(tint);
+        } else {
+            b.baseColor.set(tint, tint, tint, 1f);
+        }
+        placeBuilding(b, b.z);
+        applyBuildingFog(b, b.z);
         b.light.transform.setToScaling(1f, b.height * (0.34f + random.nextFloat() * 0.4f), 1f)
-            .setTranslation(b.x - b.side * b.width * 0.25f, b.height * 0.5f, z + b.depth * 0.51f);
+            .setTranslation(b.x - b.side * b.width * 0.25f, b.height * 0.5f, b.z + b.depth * 0.51f);
     }
 
     private void spawnWave() {
         int blocked = random.nextInt(3);
         boolean tall = random.nextFloat() < 0.38f;
-        ModelInstance body = new ModelInstance(tall ? tallObstacleModel : lowObstacleModel);
-        body.transform.setToTranslation(LANES[blocked], tall ? 1.38f : 0.42f, -34f);
-        obstacles.add(new Obstacle(blocked, body, !tall));
+        ModelInstance body;
+        float ox = LANES[blocked], oy;
+        if (tall) {
+            body = new ModelInstance(tallObstacleModel);
+            body.transform.setToTranslation(ox, 1.38f, -34f);
+            oy = 1.38f;
+        } else if (crateModel != null) {
+            body = new ModelInstance(crateModel);
+            float sx = 1.35f / crateSize.x, sy = 0.82f / crateSize.y, sz = 0.95f / crateSize.z;
+            ox = LANES[blocked] - (crateMin.x + crateSize.x * 0.5f) * sx;
+            oy = 0.01f - crateMin.y * sy;
+            float oz = -34f - (crateMin.z + crateSize.z * 0.5f) * sz;
+            body.transform.setToScaling(sx, sy, sz).setTranslation(ox, oy, oz);
+        } else {
+            body = new ModelInstance(lowObstacleModel);
+            body.transform.setToTranslation(ox, 0.42f, -34f);
+            oy = 0.42f;
+        }
+        ModelInstance shadow = new ModelInstance(shadowModel);
+        shadow.transform.setToScaling(tall ? 0.8f : 0.9f, 1f, tall ? 0.6f : 0.65f)
+            .setTranslation(LANES[blocked], -0.04f, -34f);
+        obstacles.add(new Obstacle(blocked, body, !tall, ox, oy, shadow));
         int safeLane = (blocked + 1 + random.nextInt(2)) % 3;
         for (int i = 0; i < 4; i++) addPickup(COIN, safeLane, -27f - i * 2.4f);
         if (random.nextFloat() < 0.17f) {
@@ -414,7 +596,8 @@ public class NeonDashGame extends ApplicationAdapter {
             Obstacle o = it.next();
             Vector3 p = o.body.transform.getTranslation(new Vector3());
             p.z += speed * delta;
-            o.body.transform.setTranslation(LANES[o.lane], o.jumpable ? 0.42f : 1.38f, p.z);
+            o.body.transform.setTranslation(o.x, o.y, p.z);
+            o.shadow.transform.setTranslation(LANES[o.lane], -0.04f, p.z);
             if (p.z > 3.5f) it.remove();
             else if (Math.abs(p.z - 1.1f) < 0.78f && o.lane == lane && !(o.jumpable && playerY > 0.88f)) {
                 if (shieldTimer > 0f) { shieldTimer = 0f; hitFlash = 0.45f; it.remove(); }
@@ -433,8 +616,11 @@ public class NeonDashGame extends ApplicationAdapter {
                 pos.x = MathUtils.lerp(pos.x, playerX, delta * 5f);
             }
             p.model.transform.setToTranslation(pos.x, p.kind == COIN ? 0.95f : 1.25f, pos.z);
-            if (p.kind == COIN) p.model.transform.rotate(Vector3.X, 90f).rotate(Vector3.Y, 220f * delta);
-            else p.model.transform.rotate(Vector3.Y, 100f * delta);
+            // The transform was just reset, so the spin angle must accumulate
+            // on the pickup itself — a fixed per-frame rotation never spins.
+            p.spin += (p.kind == COIN ? 220f : 100f) * delta;
+            if (p.kind == COIN) p.model.transform.rotate(Vector3.X, 90f).rotate(Vector3.Y, p.spin);
+            else p.model.transform.rotate(Vector3.Y, p.spin);
             float reach = magnetTimer > 0f && p.kind == COIN ? 1.65f : 0.85f;
             boolean near = Math.abs(pos.z - 1.1f) < reach && Math.abs(pos.x - playerX) < 0.85f;
             if (near && (p.kind == COIN || Math.abs(pos.x - playerX) < 1f)) {
@@ -481,6 +667,10 @@ public class NeonDashGame extends ApplicationAdapter {
         rightEngine.transform.setToRotation(Vector3.X, 90f).setTranslation(playerX + 0.48f, y - 0.02f, 1.32f);
         leftLamp.transform.setToTranslation(playerX - 0.28f, y + 0.14f, 0.17f);
         rightLamp.transform.setToTranslation(playerX + 0.28f, y + 0.14f, 0.17f);
+        // Fake shadow: shrinks and fades as the ship jumps.
+        float shadowScale = MathUtils.clamp(1f - playerY * 0.22f, 0.6f, 1f);
+        playerShadow.transform.setToScaling(shadowScale, 1f, shadowScale).setTranslation(playerX, -0.04f, 1.1f);
+        playerShadowBlending.opacity = 0.45f * shadowScale;
     }
 
     private void drawBackdrop() {
@@ -494,7 +684,7 @@ public class NeonDashGame extends ApplicationAdapter {
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
         uiBatch.begin();
         uiBatch.setColor(tint);
-        uiBatch.draw(skylineTexture, 0, 0, w, h, crop, 0, 1f - crop, 1f);
+        uiBatch.draw(skylineTexture, 0, 0, w, h, crop, 0, 1f - 2f * crop, 1f);
         uiBatch.setColor(Color.WHITE);
         uiBatch.end();
     }
@@ -637,20 +827,29 @@ public class NeonDashGame extends ApplicationAdapter {
         if (doubleModel != null) doubleModel.dispose();
         if (buildingModel != null) buildingModel.dispose();
         if (buildingLightModel != null) buildingLightModel.dispose();
+        if (buildingLargeModel != null) buildingLargeModel.dispose();
+        if (buildingSmallModel != null) buildingSmallModel.dispose();
+        if (crateModel != null) crateModel.dispose();
+        if (shadowModel != null) shadowModel.dispose();
         if (importedShipModel != null) importedShipModel.dispose();
     }
 
     private static final class Obstacle {
         final int lane; final ModelInstance body; final boolean jumpable;
-        Obstacle(int lane, ModelInstance body, boolean jumpable) { this.lane = lane; this.body = body; this.jumpable = jumpable; }
+        final float x, y; final ModelInstance shadow;
+        Obstacle(int lane, ModelInstance body, boolean jumpable, float x, float y, ModelInstance shadow) {
+            this.lane = lane; this.body = body; this.jumpable = jumpable; this.x = x; this.y = y; this.shadow = shadow;
+        }
     }
     private static final class Pickup {
-        final int kind, lane; final ModelInstance model;
+        final int kind, lane; final ModelInstance model; float spin;
         Pickup(int kind, int lane, ModelInstance model) { this.kind = kind; this.lane = lane; this.model = model; }
     }
     private static final class Building {
         final int side; final ModelInstance body, light;
-        float width, height, depth, x;
+        float width, height, depth, x, z;
+        int modelKind;
+        Color baseColor;
         Building(int side, ModelInstance body, ModelInstance light, float width, float height, float depth, float x) {
             this.side = side; this.body = body; this.light = light; this.width = width; this.height = height; this.depth = depth; this.x = x;
         }

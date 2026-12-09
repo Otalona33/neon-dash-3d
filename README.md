@@ -27,7 +27,7 @@ O projeto usa Android `minSdk 23`, `targetSdk 35` e libGDX `1.14.2`. A primeira 
 - `core/`: código do jogo, renderização 3D e controles.
 - `android/`: inicializador Android e configuração do aplicativo.
 
-O veículo do jogador usa o modelo gratuito Spaceship3, com opções de cor na garagem; se o arquivo não puder ser carregado, o jogo mantém o modelo 3D integrado como fallback. A biblioteca de assets CC0 acompanha o APK. O projeto mira um APK acima de 300 MB conforme solicitado; o workflow verifica esse limite e executa um teste de inicialização em emulador.
+O veículo do jogador usa o modelo gratuito Spaceship3, com opções de cor na garagem; se o arquivo não puder ser carregado, o jogo mantém o modelo 3D integrado como fallback. Os prédios usam os modelos glTF `Building_Large_2` e `Building_Small_1` e os obstáculos baixos usam o modelo glTF `Prop_Crate_Large`, carregados com a extensão [gdx-gltf](https://github.com/mgsx-dev/gdx-gltf) 2.3.0 (via JitPack); se um modelo glTF não puder ser carregado, o jogo mantém o modelo primitivo integrado como fallback. A biblioteca de assets CC0 acompanha o APK. O projeto mira um APK acima de 300 MB conforme solicitado; o workflow verifica esse limite e executa um teste de inicialização em emulador.
 
 ## Licença
 

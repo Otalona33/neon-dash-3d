@@ -391,6 +391,17 @@ public class NeonDashGame extends ApplicationAdapter {
             VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal, m);
     }
 
+    /** Cylinder rotated/translated by a transform: MeshPartBuilder.cylinder
+     *  has no Matrix4 overload, so the transform goes through
+     *  setVertexTransform and is reset to identity right after. */
+    private static void cylPart(ModelBuilder b, String name, Material m,
+            float w, float h, float d, int div, Matrix4 t) {
+        MeshPartBuilder mpb = part(b, name, m);
+        mpb.setVertexTransform(t);
+        mpb.cylinder(w, h, d, div);
+        mpb.setVertexTransform(new Matrix4());
+    }
+
     /** Wheel transform: cylinder axis (Y) turned into an axle (X). */
     private static Matrix4 wheelTransform(float x, float y, float z) {
         return new Matrix4().setToTranslation(x, y, z).rotate(Vector3.Z, 90f);
@@ -458,8 +469,8 @@ public class NeonDashGame extends ApplicationAdapter {
         part(b, "engine", darkMat()).box(0f, 0.16f, 0.88f, 0.6f, 0.3f, 0.35f);
         for (float sx : new float[]{-0.68f, 0.68f}) {
             for (float sz : new float[]{-0.62f, 0.62f}) {
-                part(b, "wheel", tireMat()).cylinder(0.68f, 0.24f, 0.68f, 14, wheelTransform(sx, -0.05f, sz));
-                part(b, "hub", hubMat()).cylinder(0.34f, 0.26f, 0.34f, 12, wheelTransform(sx * 1.03f, -0.05f, sz));
+                cylPart(b, "wheel", tireMat(), 0.68f, 0.24f, 0.68f, 14, wheelTransform(sx, -0.05f, sz));
+                cylPart(b, "hub", hubMat(), 0.34f, 0.26f, 0.34f, 12, wheelTransform(sx * 1.03f, -0.05f, sz));
             }
         }
         part(b, "spoiler", body).box(0f, 0.48f, 1.02f, 1.35f, 0.06f, 0.28f);
@@ -470,8 +481,8 @@ public class NeonDashGame extends ApplicationAdapter {
         part(b, "taillightL", taillightMat()).box(-0.48f, 0.14f, 1.0f, 0.22f, 0.1f, 0.06f);
         part(b, "taillightR", taillightMat()).box(0.48f, 0.14f, 1.0f, 0.22f, 0.1f, 0.06f);
         part(b, "underglow", neonMat()).box(0f, -0.3f, 0f, 1.25f, 0.05f, 1.7f);
-        part(b, "exhaustL", darkMat()).cylinder(0.14f, 0.3f, 0.14f, 10, pipeTransform(-0.28f, 0.1f, 1.05f));
-        part(b, "exhaustR", darkMat()).cylinder(0.14f, 0.3f, 0.14f, 10, pipeTransform(0.28f, 0.1f, 1.05f));
+        cylPart(b, "exhaustL", darkMat(), 0.14f, 0.3f, 0.14f, 10, pipeTransform(-0.28f, 0.1f, 1.05f));
+        cylPart(b, "exhaustR", darkMat(), 0.14f, 0.3f, 0.14f, 10, pipeTransform(0.28f, 0.1f, 1.05f));
         return b.end();
     }
 
@@ -489,8 +500,8 @@ public class NeonDashGame extends ApplicationAdapter {
         part(b, "bumperR", darkMat()).box(0f, -0.18f, 1.03f, 1.46f, 0.16f, 0.1f);
         for (float sx : new float[]{-0.66f, 0.66f}) {
             for (float sz : new float[]{-0.62f, 0.62f}) {
-                part(b, "wheel", tireMat()).cylinder(0.64f, 0.22f, 0.64f, 14, wheelTransform(sx, -0.07f, sz));
-                part(b, "hub", hubMat()).cylinder(0.32f, 0.24f, 0.32f, 12, wheelTransform(sx * 1.03f, -0.07f, sz));
+                cylPart(b, "wheel", tireMat(), 0.64f, 0.22f, 0.64f, 14, wheelTransform(sx, -0.07f, sz));
+                cylPart(b, "hub", hubMat(), 0.32f, 0.24f, 0.32f, 12, wheelTransform(sx * 1.03f, -0.07f, sz));
             }
         }
         part(b, "skirtL", darkMat()).box(-0.76f, -0.14f, 0f, 0.06f, 0.14f, 1.6f);
@@ -502,7 +513,7 @@ public class NeonDashGame extends ApplicationAdapter {
         part(b, "taillightL", taillightMat()).box(-0.5f, 0.12f, 1.02f, 0.24f, 0.12f, 0.06f);
         part(b, "taillightR", taillightMat()).box(0.5f, 0.12f, 1.02f, 0.24f, 0.12f, 0.06f);
         part(b, "underglow", neonMat()).box(0f, -0.32f, 0f, 1.25f, 0.05f, 1.8f);
-        part(b, "exhaust", darkMat()).cylinder(0.16f, 0.3f, 0.16f, 10, pipeTransform(0f, -0.08f, 1.06f));
+        cylPart(b, "exhaust", darkMat(), 0.16f, 0.3f, 0.16f, 10, pipeTransform(0f, -0.08f, 1.06f));
         return b.end();
     }
 
@@ -522,18 +533,18 @@ public class NeonDashGame extends ApplicationAdapter {
         part(b, "spoilerL", darkMat()).box(-0.5f, 0.3f, 1.24f, 0.06f, 0.36f, 0.06f);
         part(b, "spoilerR", darkMat()).box(0.5f, 0.3f, 1.24f, 0.06f, 0.36f, 0.06f);
         for (float sx : new float[]{-0.68f, 0.68f}) {
-            part(b, "wheelF", tireMat()).cylinder(0.66f, 0.24f, 0.66f, 14, wheelTransform(sx, -0.06f, -0.72f));
-            part(b, "hubF", hubMat()).cylinder(0.34f, 0.26f, 0.34f, 12, wheelTransform(sx * 1.03f, -0.06f, -0.72f));
-            part(b, "wheelR", tireMat()).cylinder(0.72f, 0.26f, 0.72f, 14, wheelTransform(sx, -0.03f, 0.72f));
-            part(b, "hubR", hubMat()).cylinder(0.36f, 0.28f, 0.36f, 12, wheelTransform(sx * 1.03f, -0.03f, 0.72f));
+            cylPart(b, "wheelF", tireMat(), 0.66f, 0.24f, 0.66f, 14, wheelTransform(sx, -0.06f, -0.72f));
+            cylPart(b, "hubF", hubMat(), 0.34f, 0.26f, 0.34f, 12, wheelTransform(sx * 1.03f, -0.06f, -0.72f));
+            cylPart(b, "wheelR", tireMat(), 0.72f, 0.26f, 0.72f, 14, wheelTransform(sx, -0.03f, 0.72f));
+            cylPart(b, "hubR", hubMat(), 0.36f, 0.28f, 0.36f, 12, wheelTransform(sx * 1.03f, -0.03f, 0.72f));
         }
         part(b, "headlightBar", headlightMat()).box(0f, 0.06f, -1.19f, 1.3f, 0.1f, 0.06f);
         part(b, "taillightBar", taillightMat()).box(0f, 0.14f, 1.19f, 1.42f, 0.1f, 0.06f);
         part(b, "skirtL", darkMat()).box(-0.78f, -0.14f, 0f, 0.06f, 0.14f, 1.9f);
         part(b, "skirtR", darkMat()).box(0.78f, -0.14f, 0f, 0.06f, 0.14f, 1.9f);
         part(b, "underglow", neonMat()).box(0f, -0.32f, 0f, 1.3f, 0.05f, 2.1f);
-        part(b, "exhaustL", darkMat()).cylinder(0.16f, 0.3f, 0.16f, 10, pipeTransform(-0.3f, -0.06f, 1.2f));
-        part(b, "exhaustR", darkMat()).cylinder(0.16f, 0.3f, 0.16f, 10, pipeTransform(0.3f, -0.06f, 1.2f));
+        cylPart(b, "exhaustL", darkMat(), 0.16f, 0.3f, 0.16f, 10, pipeTransform(-0.3f, -0.06f, 1.2f));
+        cylPart(b, "exhaustR", darkMat(), 0.16f, 0.3f, 0.16f, 10, pipeTransform(0.3f, -0.06f, 1.2f));
         return b.end();
     }
 

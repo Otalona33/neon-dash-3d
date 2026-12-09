@@ -6,7 +6,10 @@ from __future__ import annotations
 import http.cookiejar
 import json
 import os
+import random
 import re
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -25,6 +28,56 @@ PACKS = [
 ]
 USER_AGENT = "NeonDashAssetBuilder/1.0 (free CC0 game assets)"
 
+# itch.io limita as requisições vindas do CI (HTTP 429). Em vez de falhar o
+# build na primeira resposta de limite, espera e tenta de novo.
+RETRYABLE_STATUSES = {429, 500, 502, 503}
+MAX_ATTEMPTS = 5
+BACKOFF_SECONDS = (30, 60, 120, 240)
+
+
+def open_with_retry(opener, request, timeout, label):
+    """Abre uma URL com retentativas em caso de limite de taxa ou erro transitório.
+
+    Retenta HTTP 429/500/502/503 e erros de rede, com backoff exponencial
+    (30s, 60s, 120s, 240s) mais um pequeno jitter. Se o servidor enviar
+    Retry-After, esse valor é respeitado. Esgotadas as tentativas, falha com
+    mensagem clara de que foi o limite do servidor.
+    """
+    last_error = None
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            return opener.open(request, timeout=timeout)
+        except urllib.error.HTTPError as err:
+            last_error = err
+            if err.code not in RETRYABLE_STATUSES:
+                raise
+            if attempt == MAX_ATTEMPTS:
+                raise RuntimeError(
+                    f"[{label}] itch.io respondeu HTTP {err.code} em todas as "
+                    f"{MAX_ATTEMPTS} tentativas — o servidor está limitando as "
+                    "requisições. Tente rodar o workflow novamente mais tarde."
+                ) from err
+            delay = BACKOFF_SECONDS[attempt - 1] + random.uniform(0, 5)
+            retry_after = err.headers.get("Retry-After") if err.headers else None
+            if retry_after:
+                try:
+                    delay = max(delay, min(float(retry_after), 300))
+                except ValueError:
+                    pass
+            print(f"[{label}] HTTP {err.code} (tentativa {attempt}/{MAX_ATTEMPTS}); aguardando {delay:.0f}s antes de tentar de novo...")
+            time.sleep(delay)
+        except urllib.error.URLError as err:
+            last_error = err
+            if attempt == MAX_ATTEMPTS:
+                raise RuntimeError(
+                    f"[{label}] Erro de rede após {MAX_ATTEMPTS} tentativas: {err}. "
+                    "Tente rodar o workflow novamente mais tarde."
+                ) from err
+            delay = BACKOFF_SECONDS[attempt - 1] + random.uniform(0, 5)
+            print(f"[{label}] Erro de rede {err} (tentativa {attempt}/{MAX_ATTEMPTS}); aguardando {delay:.0f}s antes de tentar de novo...")
+            time.sleep(delay)
+    raise RuntimeError(f"[{label}] Falha após {MAX_ATTEMPTS} tentativas: {last_error}")
+
 
 def make_opener():
     return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -37,7 +90,7 @@ def fetch_pack(opener, slug: str, expected_name: str, filename: str) -> Path:
 
     base = f"https://quaternius.itch.io/{slug}"
     headers = {"User-Agent": USER_AGENT}
-    purchase = opener.open(urllib.request.Request(base + "/purchase", headers=headers), timeout=45).read().decode("utf-8", "replace")
+    purchase = open_with_retry(opener, urllib.request.Request(base + "/purchase", headers=headers), 45, f"{slug}/purchase").read().decode("utf-8", "replace")
     token_match = re.search(r'<meta name="csrf_token" value="([^"]+)"', purchase)
     if not token_match:
         raise RuntimeError(f"Could not read itch.io download token for {slug}")
@@ -48,12 +101,12 @@ def fetch_pack(opener, slug: str, expected_name: str, filename: str) -> Path:
         data=urllib.parse.urlencode({"csrf_token": csrf}).encode(),
         headers={**headers, "Referer": base + "/purchase", "X-Requested-With": "XMLHttpRequest"},
     )
-    access = json.loads(opener.open(req, timeout=45).read().decode("utf-8"))
+    access = json.loads(open_with_retry(opener, req, 45, f"{slug}/download_url").read().decode("utf-8"))
     download_page_url = access.get("url")
     if not download_page_url:
         raise RuntimeError(f"itch.io did not grant the free download for {slug}")
 
-    page = opener.open(urllib.request.Request(download_page_url, headers={**headers, "Referer": base + "/purchase"}), timeout=45).read().decode("utf-8", "replace")
+    page = open_with_retry(opener, urllib.request.Request(download_page_url, headers={**headers, "Referer": base + "/purchase"}), 45, f"{slug}/download page").read().decode("utf-8", "replace")
     token_match = re.search(r'<meta name="csrf_token" value="([^"]+)"', page)
     upload_ids = re.findall(r'<a\b(?=[^>]*data-upload_id="(\d+)")(?=[^>]*download_btn)[^>]*>Download</a>', page)
     if not token_match:
@@ -68,7 +121,7 @@ def fetch_pack(opener, slug: str, expected_name: str, filename: str) -> Path:
         data=urllib.parse.urlencode({"csrf_token": csrf}).encode(),
         headers={**headers, "Referer": download_page_url, "X-Requested-With": "XMLHttpRequest"},
     )
-    signed = json.loads(opener.open(req, timeout=45).read().decode("utf-8"))
+    signed = json.loads(open_with_retry(opener, req, 45, f"{slug}/file").read().decode("utf-8"))
     direct_url = signed.get("url")
     if not direct_url:
         raise RuntimeError(f"No asset URL returned for {slug}")
@@ -76,7 +129,7 @@ def fetch_pack(opener, slug: str, expected_name: str, filename: str) -> Path:
     PACK_DIR.mkdir(parents=True, exist_ok=True)
     partial = dest.with_suffix(dest.suffix + ".partial")
     request = urllib.request.Request(direct_url, headers={"User-Agent": USER_AGENT, "Referer": base + "/"})
-    with opener.open(request, timeout=90) as source, partial.open("wb") as target:
+    with open_with_retry(opener, request, 90, f"{slug}/download") as source, partial.open("wb") as target:
         while True:
             block = source.read(1024 * 1024)
             if not block:

@@ -67,6 +67,15 @@ Futuro: DLC Brasil (veículos e distritos com identidade brasileira) e DLCs de o
 
 Futuro: DLC Brasil (veículos e distritos com identidade brasileira) e DLCs de outros países; a tabela `VehicleDef` permite adicionar veículos como dados.
 
+## Desempenho (1.7.0)
+
+- **Modo gráfico LEVE / NORMAL** (botão no canto superior esquerdo do menu e na tela de pausa, salvo em Preferences): no LEVE, metade dos prédios e dos arcos/postes, sem faixas de luz dos prédios, sem linhas de velocidade, sem sombras dos obstáculos e explosões com 3 partículas em vez de 6 — cerca de 90 draw calls a menos por frame. O NORMAL mantém o visual completo.
+- **Limite de 60 FPS** (`setForegroundFPS(60)`): em telas de 120 Hz o jogo tentava renderizar até 120 quadros por segundo, dobrando o trabalho sem ganho visível num runner.
+- **Menos draw calls**: as faixas tracejadas da pista agora são desenhadas na textura do asfalto (72 modelos a menos por frame); as partes dos veículos foram fundidas por material (Kart 21 → 7, Compacto 27 → 8, Esportivo 25 → 8) e as faixas de neon dos obstáculos viraram uma só parte (5 → 2 por obstáculo) — mesmo visual, uma chamada de desenho por material em vez de uma por peça.
+- **Zero alocação por frame**: HUD reutiliza cores estáticas e objetos `GlyphLayout`/`Color` reaproveitados; `Vector3` temporário reutilizado em obstáculos e coletáveis; a cor dos trilhos e o neon dos arcos só são refeitos quando o distrito muda; o nevoeiro falso dos prédios é atualizado a cada 3 quadros.
+- **Pooling**: projéteis e explosões são reutilizados (5 explosões × 6 partes pré-criadas) em vez de criar um `ModelInstance` novo a cada tiro/explosão.
+- **Mipmaps** no cenário de fundo e no logo, para não sobrecarregar o cache de textura ao reduzir a imagem para a tela.
+
 ## Licença
 
 O código original deste projeto está sob a licença MIT. Veja `LICENSE`.

@@ -260,7 +260,7 @@ public class NeonDashGame extends ApplicationAdapter {
         // Mipmaps on: the 1024x1536 backdrop is minified to the screen
         // every frame, and without mipmaps that thrashes the texture cache.
         skylineTexture = new Texture(Gdx.files.internal("background/neon-city.jpg"), true);
-        skylineTexture.setFilter(TextureFilter.MipmapLinearLinear, TextureFilter.Linear);
+        skylineTexture.setFilter(TextureFilter.MipMapLinearLinear, TextureFilter.Linear);
         loadLogo();
 
         camera = new PerspectiveCamera(66f, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
@@ -898,7 +898,7 @@ public class NeonDashGame extends ApplicationAdapter {
     private void loadLogo() {
         try {
             logoTexture = new Texture(Gdx.files.internal("logo/neon-dash-logo.png"), true);
-            logoTexture.setFilter(TextureFilter.MipmapLinearLinear, TextureFilter.Linear);
+            logoTexture.setFilter(TextureFilter.MipMapLinearLinear, TextureFilter.Linear);
         } catch (RuntimeException error) {
             Gdx.app.error("NeonDash", "Logo could not be loaded; using the drawn title", error);
             if (logoTexture != null) { logoTexture.dispose(); logoTexture = null; }
